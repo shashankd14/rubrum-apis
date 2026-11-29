@@ -2,6 +2,7 @@ package com.steel.product.application.service;
 
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
@@ -258,10 +259,125 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 		return result.get(0);
 	}
 
+	/**
+	 * Sortable fields of the party wise register (native query columns). Keys are the request's sortColumn,
+	 * lower-cased; the older frontend keys (fThickness, status.statusName, ...) are kept working.
+	 */
+	private static final Map<String, String> LOCATIONWISE_SORT_COLUMNS = new HashMap<>();
+	/** Same for the ENDUSER login view (fewer columns available). */
+	private static final Map<String, String> ENDUSER_SORT_COLUMNS = new HashMap<>();
+	/** Inward list (POST /inwardlist): coil number, customer batch id, thickness, width, net weight, end user. */
+	private static final Map<String, String> INWARDLIST_SORT_COLUMNS = new HashMap<>();
+	static {
+		for (Map<String, String> m : java.util.Arrays.asList(LOCATIONWISE_SORT_COLUMNS, ENDUSER_SORT_COLUMNS)) {
+			m.put("coilnumber", "coilnumber");
+			m.put("customerbatchid", "customerbatchid");
+			m.put("status", "statusname");
+			m.put("statusname", "statusname");
+			m.put("status.statusname", "statusname");
+			m.put("inwardstatus", "statusname");
+			m.put("thickness", "fthickness");
+			m.put("fthickness", "fthickness");
+			m.put("width", "fwidth");
+			m.put("fwidth", "fwidth");
+			m.put("length", "flength");
+			m.put("flength", "flength");
+			m.put("inwardentryid", "inwardentryid");
+		}
+		LOCATIONWISE_SORT_COLUMNS.put("material.description", "matdesc");
+		LOCATIONWISE_SORT_COLUMNS.put("instockweight", "in_stock_weight");
+		LOCATIONWISE_SORT_COLUMNS.put("noofpieces", "noofpieces");
+		LOCATIONWISE_SORT_COLUMNS.put("actualnoofpieces", "noofpieces");
+		ENDUSER_SORT_COLUMNS.put("materialdesc", "material_desc");
+
+		INWARDLIST_SORT_COLUMNS.put("coilnumber", "coilnumber");
+		INWARDLIST_SORT_COLUMNS.put("customerbatchid", "customerbatchid");
+		INWARDLIST_SORT_COLUMNS.put("thickness", "fthickness");
+		INWARDLIST_SORT_COLUMNS.put("fthickness", "fthickness");
+		INWARDLIST_SORT_COLUMNS.put("width", "fwidth");
+		INWARDLIST_SORT_COLUMNS.put("fwidth", "fwidth");
+		INWARDLIST_SORT_COLUMNS.put("netweight", "netweight");
+		INWARDLIST_SORT_COLUMNS.put("fquantity", "netweight");
+		INWARDLIST_SORT_COLUMNS.put("enduser", "endusername");
+		INWARDLIST_SORT_COLUMNS.put("endusername", "endusername");
+		INWARDLIST_SORT_COLUMNS.put("endusertagname", "endusername");
+		// response field names of InwardEntryResponseDto (what a table column's dataIndex would send)
+		INWARDLIST_SORT_COLUMNS.put("endusertagsentity", "endusername");
+		INWARDLIST_SORT_COLUMNS.put("endusertagsentity.tagname", "endusername");
+		INWARDLIST_SORT_COLUMNS.put("inwardentryid", "inwardentryid");
+	}
+
+	/** Pageable with a whitelisted sort column (ASC/DESC or ascend/descend); default / tie-breaker: latest inward first. */
+	private Pageable partywisePageable(SearchListPageRequest req, Map<String, String> sortColumns) {
+		if (req.getPageNo() == null || req.getPageNo() < 1) {
+			req.setPageNo(1);
+		}
+		int pageSize = req.getPageSize() != null && req.getPageSize() > 0 ? req.getPageSize() : 15;
+		Sort defaultSort = Sort.by("inwardentryid").descending();
+		Sort sort = defaultSort;
+		String column = req.getSortColumn() != null ? sortColumns.get(req.getSortColumn().trim().toLowerCase()) : null;
+		if (column != null) {
+			String order = req.getSortOrder() != null ? req.getSortOrder().trim().toLowerCase() : "";
+			Sort columnSort = Sort.by(column);
+			columnSort = ("desc".equals(order) || "descend".equals(order)) ? columnSort.descending() : columnSort.ascending();
+			sort = "inwardentryid".equals(column) ? columnSort : columnSort.and(defaultSort);
+		} else if (req.getSortColumn() != null && !req.getSortColumn().trim().isEmpty()) {
+			log.warn("Unsupported sortColumn '{}' for partywiselist, using default sort", req.getSortColumn());
+		}
+		return PageRequest.of(req.getPageNo() - 1, pageSize, sort);
+	}
+
+	@Override
+	public Page<Object[]> listAllLocationWiseInwards(SearchListPageRequest req) {
+		log.info("In listAllLocationWiseInwards page ");
+		return locationWiseInwardPage(req, LOCATIONWISE_SORT_COLUMNS);
+	}
+
+	@Override
+	public Page<Object[]> inwardListPage(SearchListPageRequest req) {
+		log.info("In inwardListPage ");
+		return locationWiseInwardPage(req, INWARDLIST_SORT_COLUMNS);
+	}
+
+	/** Page of inward ids (party wise register / inward list) with the given sort whitelist. */
+	private Page<Object[]> locationWiseInwardPage(SearchListPageRequest req, Map<String, String> sortColumns) {
+		AdminUserEntity user = commonUtil.getUserDetails();
+		List<Integer> partyIds = wipPartyIds(req, user);
+		List<Integer> locationIds;
+		if (req.getLocationId() > 0) {
+			locationIds = new ArrayList<>();
+			locationIds.add(req.getLocationId());
+		} else {
+			locationIds = wipLocationIds(user);
+		}
+		return inwdEntryRepo.listAllLocationWiseInwards(
+				req.getSearchText() != null ? req.getSearchText().trim() : "",
+				req.getStatus(),
+				nonEmpty(partyIds), !partyIds.isEmpty(),
+				nonEmpty(locationIds), !locationIds.isEmpty(),
+				req.getMaterialFilterValue(),
+				req.getGradeFilterValue(),
+				req.getThicknessMinValue(), req.getThicknessMaxValue(),
+				req.getLengthMinValue(), req.getLengthMaxValue(),
+				req.getWidthMinValue(), req.getWidthMaxValue(),
+				req.getAgeingMinValue(), req.getAgeingMaxValue(),
+				req.getScInwardIdFilter(),
+				req.getBatchNoFilter(),
+				partywisePageable(req, sortColumns));
+	}
+
+	@Override
+	public List<Object[]> partyWiseListDetails(List<Integer> inwardIdList) {
+		if (CollectionUtils.isEmpty(inwardIdList)) {
+			return new ArrayList<>();
+		}
+		return inwdEntryRepo.partyWiseListDetails(inwardIdList);
+	}
+
 	@Override
 	public Page<Object[]> partywiselistEndUserTagWise(SearchListPageRequest searchListPageRequest) {
 		log.info("In partywiselistEndUserTagWise page ");
-		Pageable pageable = PageRequest.of((searchListPageRequest.getPageNo() - 1), searchListPageRequest.getPageSize());
+		Pageable pageable = partywisePageable(searchListPageRequest, ENDUSER_SORT_COLUMNS);
 		int userId = commonUtil.getUserId();
 		Integer endUserTagId = 0;
 
@@ -297,6 +413,109 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 
 		Page<InwardEntry> pageResult = inwdEntryRepo.findAllWIP(searchText, partyIds, locationIds, pageable);
 		return pageResult;
+	}
+
+	/** Sortable WIP list fields: request field name (lower-cased) -> column of the WIP inward query. */
+	private static final Map<String, String> WIP_SORT_COLUMNS = new HashMap<>();
+	static {
+		WIP_SORT_COLUMNS.put("coilnumber", "coilnumber");
+		WIP_SORT_COLUMNS.put("customerbatchid", "customerbatchid");
+		WIP_SORT_COLUMNS.put("fthickness", "fthickness");
+		WIP_SORT_COLUMNS.put("thickness", "fthickness");
+		WIP_SORT_COLUMNS.put("fwidth", "fwidth");
+		WIP_SORT_COLUMNS.put("width", "fwidth");
+	}
+
+	/**
+	 * Page request for the WIP list. Sorting is allowed on coil number, customer batch id, thickness and width
+	 * (sortOrder: ASC/DESC or ascend/descend); anything else falls back to latest inward first.
+	 */
+	private Pageable wipPageable(SearchListPageRequest req) {
+		if (req.getPageNo() == null) {
+			req.setPageNo(1);
+		}
+		Sort defaultSort = Sort.by("inwardentryid").descending();
+		Sort sort = defaultSort;
+		String column = req.getSortColumn() != null ? WIP_SORT_COLUMNS.get(req.getSortColumn().trim().toLowerCase()) : null;
+		String order = req.getSortOrder() != null ? req.getSortOrder().trim().toLowerCase() : "";
+		if (column != null) {
+			Sort columnSort = Sort.by(column);
+			columnSort = ("desc".equalsIgnoreCase(order) || "descend".equalsIgnoreCase(order)) ? columnSort.descending() : columnSort.ascending();
+			sort = columnSort.and(defaultSort); // inward id as tie-breaker keeps paging stable
+		}
+		return PageRequest.of(req.getPageNo() - 1, req.getPageSize(), sort);
+	}
+
+	/** Party ids for the WIP list: the requested party, else the user's mapped parties (empty = all). */
+	private List<Integer> wipPartyIds(SearchListPageRequest req, AdminUserEntity user) {
+		List<Integer> partyIds = new ArrayList<>();
+		if (req.getPartyId() != null && req.getPartyId().length() > 0) {
+			partyIds.add(Integer.parseInt(req.getPartyId()));
+		} else if (!CollectionUtils.isEmpty(user.getUserPartyMap())) {
+			partyIds = user.getUserPartyMap().stream().map(UserPartyMap::getPartyId).collect(Collectors.toList());
+		}
+		return partyIds;
+	}
+
+	/** Location ids mapped to the user (empty = all). */
+	private List<Integer> wipLocationIds(AdminUserEntity user) {
+		if (!CollectionUtils.isEmpty(user.getLocationMap())) {
+			return user.getLocationMap().stream().map(UserLocationMappingEntity::getLocationId).collect(Collectors.toList());
+		}
+		return new ArrayList<>();
+	}
+
+	// MySQL rejects "in ()", so an unused filter list gets a dummy value (the flag disables the filter).
+	private static List<Integer> nonEmpty(List<Integer> ids) {
+		return ids.isEmpty() ? Collections.singletonList(-1) : ids;
+	}
+
+	@Override
+	public Page<Object[]> listWIPInwards(SearchListPageRequest req) {
+		log.info("In listWIPInwards page ");
+		AdminUserEntity user = commonUtil.getUserDetails();
+		List<Integer> partyIds = wipPartyIds(req, user);
+		List<Integer> locationIds = wipLocationIds(user);
+		return inwdEntryRepo.listWIPInwards(
+				req.getSearchText() != null ? req.getSearchText() : "",
+				nonEmpty(partyIds), !partyIds.isEmpty(),
+				nonEmpty(locationIds), !locationIds.isEmpty(),
+				req.getMaterialFilterValue(),
+				req.getGradeFilterValue(),
+				req.getThicknessMinValue(), req.getThicknessMaxValue(),
+				req.getLengthMinValue(), req.getLengthMaxValue(),
+				req.getWidthMinValue(), req.getWidthMaxValue(),
+				req.getAgeingMinValue(), req.getAgeingMaxValue(),
+				req.getScInwardIdFilter(),
+				req.getBatchNoFilter(),
+				wipPageable(req));
+	}
+
+	@Override
+	public Page<Object[]> wipInwardIdListPlanId(SearchListPageRequest req) {
+		log.info("In wipInwardIdListPlanId page ");
+		AdminUserEntity user = commonUtil.getUserDetails();
+		List<Integer> partyIds = wipPartyIds(req, user);
+		List<Integer> locationIds = wipLocationIds(user);
+		return inwdEntryRepo.wipInwardIdListPlanId(
+				req.getSearchText(),
+				req.getStatus(),
+				nonEmpty(partyIds), !partyIds.isEmpty(),
+				nonEmpty(locationIds), !locationIds.isEmpty(),
+				wipPageable(req));
+	}
+
+	@Override
+	public List<Object[]> wipListNewQuery(List<Integer> inwardIdList) {
+		if (CollectionUtils.isEmpty(inwardIdList)) {
+			return new ArrayList<>();
+		}
+		return inwdEntryRepo.wipListNewQuery(inwardIdList);
+	}
+
+	@Override
+	public List<Object[]> wipListNewQueryWithPlanId(String searchText) {
+		return inwdEntryRepo.wipListNewQueryWithPlanId(searchText);
 	}
 
 	@Override

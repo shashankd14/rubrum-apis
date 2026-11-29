@@ -139,4 +139,65 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			+ " ORDER BY inw.inwardentryid", nativeQuery = true)
 	List<Object[]> getCoilWisePacketSummaryByInstructionIds(@Param("instructionIds") List<Integer> instructionIds);
 
+	// ---------------- DC list (GET /delivery/list/{pageNo}/{pageSize}) ----------------
+	// NOTE: the derived table is aliased "dc" (same as the first inner table alias) because Spring Data prefixes the
+	// pageable sort with the first alias it finds; and there must be no "order by" in the query text, or Spring appends
+	// the sort with a comma instead of "order by".
+
+	String DC_LIST_FROM = " from product_tbl_delivery_details dc"
+			+ " join product_instruction ins on ins.deliveryid = dc.deliveryid"
+			+ " join product_tblinwardentry inw on inw.inwardentryid = ins.inwardid"
+			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
+			+ " where ifnull(dc.isdeleted, 0) = 0"
+			// concat() instead of Spring's %:param% syntax: searchText is also used in a plain "=" comparison,
+			// and Spring Data mis-binds a parameter used both ways
+			+ " and (:searchText = ''"
+			+ " or inw.coilnumber like concat('%', :searchText, '%') or inw.customerbatchid like concat('%', :searchText, '%')"
+			+ " or inw.customerinvoiceno like concat('%', :searchText, '%') or party.partyname like concat('%', :searchText, '%')"
+			+ " or dc.vehicleno like concat('%', :searchText, '%') or cast(dc.deliveryid as char) = :searchText)"
+			+ " and (:partyIdsFlag = false or inw.npartyid in (:partyIds))"
+			+ " and (:locationIdsFlag = false or inw.location_id in (:locationIds)) ";
+
+	/** Page of DC ids. Sortable columns: deliveryid, coilnumber, customerbatchid, createdon. */
+	@Query(value = "select deliveryid, coilnumber, customerbatchid, createdon from ("
+			+ " select dc.deliveryid, dc.createdon,"
+			+ " group_concat(distinct inw.coilnumber separator ', ') as coilnumber,"
+			+ " group_concat(distinct inw.customerbatchid separator ', ') as customerbatchid"
+			+ DC_LIST_FROM
+			+ " group by dc.deliveryid, dc.createdon"
+			+ " ) dc where 1=1 ",
+		countQuery = "select count(distinct dc.deliveryid) " + DC_LIST_FROM,
+		nativeQuery = true)
+	Page<Object[]> listAllDeliveryList(
+			@Param("searchText") String searchText,
+			@Param("partyIds") List<Integer> partyIds,
+			@Param("partyIdsFlag") boolean partyIdsFlag,
+			@Param("locationIds") List<Integer> locationIds,
+			@Param("locationIdsFlag") boolean locationIdsFlag,
+			Pageable pageable);
+
+	/*
+	 * DC rows for the given ids, one row per DC. Columns:
+	 * 0 deliveryid, 1 vehicleno, 2 packing_rate_id, 3 lamination_id, 4 totalweight, 5 createdby, 6 updatedby, 7 createdon,
+	 * 8 updatedon, 9 customerinvoiceno, 10 customerinvoicedate, 11 isdeleted, 12 partyname, 13 coilnumber, 14 customerbatchid,
+	 * 15 fthickness, 16 noofpackets, 17 nmatid, 18 material description, 19 material code
+	 */
+	@Query(value = "select dc.deliveryid, dc.vehicleno, dc.packing_rate_id, dc.lamination_id, dc.totalweight, dc.createdby, dc.updatedby,"
+			+ " dc.createdon, dc.updatedon, dc.customerInvoiceNo, dc.customerInvoiceDate, dc.isdeleted,"
+			+ " min(party.partyname) as partyname,"
+			+ " group_concat(distinct inw.coilnumber separator ', ') as coilnumber,"
+			+ " group_concat(distinct inw.customerbatchid separator ', ') as customerbatchid,"
+			+ " min(inw.fthickness) as fthickness,"
+			+ " count(distinct ins.instructionid) as noofpackets,"
+			+ " min(inw.nmatid) as nmatid, min(mat.vdescription) as matdesc, min(mat.material_Code) as matcode"
+			+ " from product_tbl_delivery_details dc"
+			+ " join product_instruction ins on ins.deliveryid = dc.deliveryid"
+			+ " join product_tblinwardentry inw on inw.inwardentryid = ins.inwardid"
+			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
+			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
+			+ " where dc.deliveryid in (:deliveryIdList)"
+			+ " group by dc.deliveryid, dc.vehicleno, dc.packing_rate_id, dc.lamination_id, dc.totalweight, dc.createdby, dc.updatedby,"
+			+ " dc.createdon, dc.updatedon, dc.customerInvoiceNo, dc.customerInvoiceDate, dc.isdeleted", nativeQuery = true)
+	List<Object[]> getDeliveryDetails(@Param("deliveryIdList") List<Integer> deliveryIdList);
+
 }

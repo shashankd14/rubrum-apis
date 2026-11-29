@@ -23,6 +23,9 @@ public interface UserRepository extends CrudRepository< AdminUserEntity, Integer
 
     public List< AdminUserEntity > findAllByEnabled( short enabled );
 
+	@Query("select u.userId as userId, u.userName as userName,u.firstName as firstName, u.lastName as lastName from AdminUserEntity u where u.enabled = :enabled")
+	List<java.util.Map<String, Object>> findActiveUserMap(@Param("enabled") short enabled);
+
     public void deleteById( Integer id );
 
     public Optional<AdminUserEntity> findByUserName( String name );

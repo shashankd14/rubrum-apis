@@ -33,6 +33,10 @@ public interface DeliveryDetailsService {
 
 	Page<DeliveryDetails> deliveryListPagination(int pageNo, int pageSize, String searchText, String partyId);
 
+	Page<Object[]> listAllDeliveryList(int pageNo, int pageSize, String searchText, String partyId, String sortColumn, String sortOrder);
+
+	List<DeliveryPacketsDto> getDeliveryDetails(List<Integer> deliveryIdList, java.util.Map<Integer, String> userMap);
+
 	public Page<DeliveryDetails> billingInvoiceList(int pageNo, int pageSize);
 
 	public List<TallyBillingInvoiceListDTO> billingDCDetails(List<Integer> dcIds);

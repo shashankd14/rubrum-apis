@@ -20,4 +20,31 @@ public class SearchListPageRequest {
 	private String sortColumn;
 
 	private String sortOrder;
+
+	// WIP list filters
+	private int status;
+
+	private int materialFilterValue;
+
+	private int gradeFilterValue;
+
+	private float thicknessMinValue;
+
+	private float thicknessMaxValue;
+
+	private float lengthMinValue;
+
+	private float lengthMaxValue;
+
+	private float widthMinValue;
+
+	private float widthMaxValue;
+
+	private int ageingMinValue;
+
+	private int ageingMaxValue;
+
+	private String batchNoFilter;
+
+	private String scInwardIdFilter;
 }

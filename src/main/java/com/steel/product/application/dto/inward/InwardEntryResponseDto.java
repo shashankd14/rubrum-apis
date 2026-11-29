@@ -86,6 +86,16 @@ public class InwardEntryResponseDto {
 
     private int createdBy;
 
+    private String createdByName;
+
+    public String getCreatedByName() {
+        return createdByName;
+    }
+
+    public void setCreatedByName(String createdByName) {
+        this.createdByName = createdByName;
+    }
+
     private int updatedBy;
 
     private Date createdOn;

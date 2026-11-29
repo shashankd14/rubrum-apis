@@ -87,6 +87,11 @@ public class UserInfoService
         return userDetailsRepository.findAllByEnabled( ( short ) 1 );
     }
 
+	public java.util.Map<Integer, String> getAllActiveUserNameMap() {
+		return userDetailsRepository.findActiveUserMap((short) 1).stream().collect(java.util.stream.Collectors.toMap(
+				r -> (Integer) r.get("userId"), r -> (String) r.get("userName"), (a, b) -> a, java.util.LinkedHashMap::new));
+	}
+
     public AdminUserEntity getUserInfoById( Integer id )
     {
         return userDetailsRepository.findByUserId( id );

@@ -174,23 +174,128 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	@Query(value = "SELECT DISTINCT part.part_details_id, part.labelpdf_wip_s3_url, part.labelpdf_fg_s3_url, label_updated_time FROM product_part_details part INNER JOIN product_instruction ins ON part.id = ins.part_details_id INNER JOIN product_tblinwardentry inward ON ins.inwardid = inward.inwardentryid WHERE ins.inwardid = :inwardId", nativeQuery = true)
 	public List<Object[]> getLabels(@Param("inwardId") Integer inwardId);
 	
-	@Query(value = "select coilnumber,\r\n" + "	customerbatchid, \r\n"
-			+ "	(select vdescription from product_tblmatdescription mate where mate.nmatid=inward.nmatid) as  material_desc,\r\n"
-			+ "	(select gradename from product_material_grades where gradeid=inward.materialgradeid) as  material_grade,\r\n"
-			+ "	fthickness,fwidth,flength,\r\n"
-			+ "	(select classification_name from product_packet_classification where classification_id=instr.packet_classification_id) as classification_tag,\r\n"
-			+ "	(select tag_name from product_enduser_tags where tag_id=instr.enduser_tag_id) as enduser_tag_name,\r\n"
-			+ "	(select statusname from product_status where statusid=inward.vstatus) as inward_status,\r\n"
-			+ "	(select statusname from product_status where statusid=instr.status) as packet_status\r\n"
-			+ "	from product_tblinwardentry inward, product_instruction instr\r\n"
-			+ "	 where inward.inwardentryid=instr.inwardid  \r\n"
-			+ "	 and instr.enduser_tag_id = :endUserTagId order by inwardentryid desc", 
-		countQuery = "select count(instructionid) "
-			+ "	 from product_tblinwardentry inward, product_instruction instr\r\n"
-			+ "	 where inward.inwardentryid=instr.inwardid  \r\n"
-			+ "	 and instr.enduser_tag_id = :endUserTagId order by inwardentryid desc", 
+	/*
+	 * End user tag wise packets (partywiselist, loginType ENDUSER). Columns:
+	 * 0 coilnumber, 1 customerbatchid, 2 material_desc, 3 material_grade, 4 fthickness, 5 fwidth, 6 flength,
+	 * 7 classification_tag, 8 enduser_tag_name, 9 statusname (inward status), 10 packet_status, 11 createdby (user name),
+	 * 12 inwardentryid.
+	 * Pageable sort is applied on the outer columns. The derived table has the same alias as the first inner table
+	 * ("inward") because Spring Data prefixes the sort with the first alias it finds; no scalar sub-selects / "order by"
+	 * may appear in the query text for the same reason.
+	 */
+	@Query(value = "select coilnumber, customerbatchid, material_desc, material_grade, fthickness, fwidth, flength, classification_tag,"
+			+ " enduser_tag_name, statusname, packet_status, createdby, inwardentryid from ("
+			+ " select inward.inwardentryid, inward.coilnumber, inward.customerbatchid, mate.vdescription as material_desc,"
+			+ " grade.gradename as material_grade, inward.fthickness, inward.fwidth, inward.flength,"
+			+ " cls.classification_name as classification_tag, tag.tag_name as enduser_tag_name,"
+			+ " inwstts.statusname as statusname, pktstts.statusname as packet_status, usr.user_name as createdby"
+			+ " from product_tblinwardentry inward"
+			+ " join product_instruction instr on instr.inwardid = inward.inwardentryid"
+			+ " left join product_tblmatdescription mate on mate.nmatid = inward.nmatid"
+			+ " left join product_material_grades grade on grade.gradeid = inward.materialgradeid"
+			+ " left join product_packet_classification cls on cls.classification_id = instr.packet_classification_id"
+			+ " left join product_enduser_tags tag on tag.tag_id = instr.enduser_tag_id"
+			+ " left join product_status inwstts on inwstts.statusid = inward.vstatus"
+			+ " left join product_status pktstts on pktstts.statusid = instr.status"
+			+ " left join admin_user usr on usr.user_id = inward.createdby"
+			+ " where instr.enduser_tag_id = :endUserTagId"
+			+ " ) inward where 1=1 ",
+		countQuery = "select count(instr.instructionid) from product_tblinwardentry inward"
+			+ " join product_instruction instr on instr.inwardid = inward.inwardentryid"
+			+ " where instr.enduser_tag_id = :endUserTagId",
 		nativeQuery = true)
 	Page<Object[]> findAllEndUserTagWiseData(@Param("endUserTagId") Integer endUserTagId, Pageable pageable);
+
+	/*
+	 * Party wise register / inward list page (partywiselist, inwardlist): page of inward ids + sortable columns. Columns:
+	 * 0 inwardentryid, 1 coilnumber, 2 customerbatchid, 3 statusname, 4 fthickness, 5 fwidth, 6 flength,
+	 * 7 in_stock_weight, 8 matdesc, 9 noofpieces, 10 netweight (fquantity), 11 endusername (inward's end user tag).
+	 * Derived table aliased "inw" = first inner alias (see note on findAllEndUserTagWiseData).
+	 */
+	String PARTYWISE_FROM = " from product_tblinwardentry inw"
+			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
+			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
+			+ " left join product_status stts on stts.statusid = inw.vstatus"
+			+ " left join product_enduser_tags eut on eut.tag_id = inw.enduser_tag_id"
+			+ " where ifnull(inw.isdeleted, 0) = 0"
+			+ " and (:searchText = '' or inw.coilnumber like concat('%', :searchText, '%') or inw.customerbatchid like concat('%', :searchText, '%')"
+			+ " or inw.customerinvoiceno like concat('%', :searchText, '%') or party.partyname like concat('%', :searchText, '%')"
+			+ " or mat.vdescription like concat('%', :searchText, '%'))"
+			+ " and (:partyIdsFlag = false or inw.npartyid in (:partyIds))"
+			+ " and (:locationIdsFlag = false or inw.location_id in (:locationIds))"
+			+ " and (case when :status > 0 then inw.vstatus = :status else 1=1 end)"
+			+ " and (case when :materialFilterValue > 0 then inw.nmatid = :materialFilterValue else 1=1 end)"
+			+ " and (case when :gradeFilterValue > 0 then inw.materialgradeid = :gradeFilterValue else 1=1 end)"
+			+ " and (case when :thicknessMinValue > 0 then inw.fthickness between :thicknessMinValue and :thicknessMaxValue else 1=1 end)"
+			+ " and (case when :lengthMinValue > 0 then inw.flength between :lengthMinValue and :lengthMaxValue else 1=1 end)"
+			+ " and (case when :widthMinValue > 0 then inw.fwidth between :widthMinValue and :widthMaxValue else 1=1 end)"
+			+ " and (case when :ageingMinValue > 0 then DATEDIFF(curdate(), date_format(inw.dreceiveddate, '%Y-%m-%d')) between :ageingMinValue and :ageingMaxValue else 1=1 end)"
+			+ " and (case when :scInwardIdFilter is not null and LENGTH(:scInwardIdFilter) > 0 then inw.customerbatchid = :scInwardIdFilter else 1=1 end)"
+			+ " and (case when :batchNoFilter is not null and LENGTH(:batchNoFilter) > 0 then inw.coilnumber = :batchNoFilter else 1=1 end) ";
+
+	@Query(value = "select inwardentryid, coilnumber, customerbatchid, statusname, fthickness, fwidth, flength, in_stock_weight, matdesc, noofpieces,"
+			+ " netweight, endusername from ("
+			+ " select inw.inwardentryid, inw.coilnumber, inw.customerbatchid, stts.statusname, inw.fthickness, inw.fwidth, inw.flength,"
+			+ " inw.in_stock_weight, mat.vdescription as matdesc, inw.noofpieces, inw.fquantity as netweight, eut.tag_name as endusername"
+			+ PARTYWISE_FROM
+			+ " ) inw where 1=1 ",
+		countQuery = "select count(*) " + PARTYWISE_FROM,
+		nativeQuery = true)
+	Page<Object[]> listAllLocationWiseInwards(
+			@Param("searchText") String searchText,
+			@Param("status") int status,
+			@Param("partyIds") List<Integer> partyIds,
+			@Param("partyIdsFlag") boolean partyIdsFlag,
+			@Param("locationIds") List<Integer> locationIds,
+			@Param("locationIdsFlag") boolean locationIdsFlag,
+			@Param("materialFilterValue") int materialFilterValue,
+			@Param("gradeFilterValue") int gradeFilterValue,
+			@Param("thicknessMinValue") float thicknessMinValue,
+			@Param("thicknessMaxValue") float thicknessMaxValue,
+			@Param("lengthMinValue") float lengthMinValue,
+			@Param("lengthMaxValue") float lengthMaxValue,
+			@Param("widthMinValue") float widthMinValue,
+			@Param("widthMaxValue") float widthMaxValue,
+			@Param("ageingMinValue") int ageingMinValue,
+			@Param("ageingMaxValue") int ageingMaxValue,
+			@Param("scInwardIdFilter") String scInwardIdFilter,
+			@Param("batchNoFilter") String batchNoFilter,
+			Pageable pageable);
+
+	/*
+	 * Party wise register details for a page of inward ids: one row per (inward, non-deleted packet); inwards without
+	 * packets come back once with null packet columns. Kept in the page order. Columns:
+	 * 0 inwardentryid, 1 coilnumber, 2 customerbatchid, 3 coilage, 4 npartyid, 5 partyname, 6 inwardstatus, 7 material desc,
+	 * 8 gradename, 9 fthickness, 10 fwidth, 11 flength, 12 fquantity, 13 fpresent, 14 in_stock_weight, 15 grossweight,
+	 * 16 noofpieces, 17 customerinvoiceno, 18 dreceiveddate, 19 createdon, 20 createdby,
+	 * 21 instructionid, 22 plannedlength, 23 plannedwidth, 24 plannedweight, 25 plannednoofpieces, 26 actuallength,
+	 * 27 actualwidth, 28 actualweight, 29 actualnoofpieces, 30 instructiondate, 31 packet status, 32 processname,
+	 * 33 classification_name, 34 enduser tag_name (packet), 35 remarks, 36 inward end user tag name
+	 */
+	@Query(value = "select parent.inwardentryid, parent.coilnumber, parent.customerbatchid,"
+			+ " DATEDIFF(curdate(), date_format(parent.dreceiveddate, '%Y-%m-%d')) as coilage,"
+			+ " party.npartyid, party.partyname, inwstts.statusname as inwardstatus, mat.vdescription, grade.gradename,"
+			+ " parent.fthickness, parent.fwidth, parent.flength, parent.fquantity, parent.fpresent, parent.in_stock_weight, parent.grossweight,"
+			+ " parent.noofpieces, parent.customerinvoiceno, parent.dreceiveddate, parent.createdon, parent.createdby,"
+			+ " child.instructionid, child.plannedlength, child.plannedwidth, child.plannedweight, child.plannednoofpieces,"
+			+ " child.actuallength, child.actualwidth, child.actualweight, child.actualnoofpieces, child.instructiondate,"
+			+ " pktstts.statusname as packetstatus, proc.processname, cls.classification_name, tag.tag_name, child.remarks,"
+			+ " inwtag.tag_name as inward_enduser"
+			+ " from product_tblinwardentry parent"
+			+ " left join product_enduser_tags inwtag on inwtag.tag_id = parent.enduser_tag_id"
+			+ " join product_tblpartydetails party on party.npartyid = parent.npartyid"
+			+ " left join product_tblmatdescription mat on mat.nmatid = parent.nmatid"
+			+ " left join product_material_grades grade on grade.gradeid = parent.materialgradeid"
+			+ " left join product_status inwstts on inwstts.statusid = parent.vstatus"
+			+ " left join product_instruction child on child.inwardid = parent.inwardentryid and ifnull(child.isdeleted, 0) = 0"
+			+ " left join product_status pktstts on pktstts.statusid = child.status"
+			+ " left join product_process proc on proc.processid = child.processid"
+			+ " left join product_packet_classification cls on cls.classification_id = child.packet_classification_id"
+			+ " left join product_enduser_tags tag on tag.tag_id = child.enduser_tag_id"
+			+ " where parent.inwardentryid in (:inwardIdList)"
+			+ " order by field(parent.inwardentryid, :inwardIdList), child.instructionid", nativeQuery = true)
+	List<Object[]> partyWiseListDetails(@Param("inwardIdList") List<Integer> inwardIdList);
+
 
 	@Modifying
 	@Transactional
@@ -199,5 +304,131 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 
 	@Query("select inw from InwardEntry inw where inw.deliveryId= :deliveryId ")
 	public List<InwardEntry> findInwardByDeliveryId(@Param("deliveryId") Integer deliveryId);
-    
+
+	// ---------------- WIP list (POST /wiplist) ----------------
+
+	String WIP_INWARD_SELECT = "select inwardentryid, coilnumber, coilage, fthickness, flength, fwidth, material, gradename, partyname, customerbatchid from ("
+			+ " select distinct inw.inwardentryid, inw.coilnumber, DATEDIFF(curdate(), date_format(inw.dreceiveddate, '%Y-%m-%d')) coilage,"
+			+ " inw.fthickness, inw.flength, inw.fwidth, party.partyname, inw.customerbatchid,"
+			+ " mat.vdescription as material, grade.gradename as gradename ";
+
+	String WIP_INWARD_FROM = " from product_tblinwardentry inw"
+			+ " join product_instruction ins on ins.inwardid = inw.inwardentryid and ins.status = 2 and ins.isdeleted = 0"
+			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
+			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
+			+ " left join product_material_grades grade on grade.gradeid = inw.materialgradeid"
+			+ " where inw.isdeleted = 0"
+			+ " and (:partyIdsFlag = false or inw.npartyid in (:partyIds))"
+			+ " and (:locationIdsFlag = false or inw.location_id in (:locationIds)) ";
+
+	@Query(value = WIP_INWARD_SELECT + WIP_INWARD_FROM
+			+ " and (case when :materialFilterValue > 0 then inw.nmatid = :materialFilterValue else 1=1 end)"
+			+ " and (case when :gradeFilterValue > 0 then inw.materialgradeid = :gradeFilterValue else 1=1 end)"
+			+ " and (case when :thicknessMinValue > 0 then inw.fthickness between :thicknessMinValue and :thicknessMaxValue else 1=1 end)"
+			+ " and (case when :lengthMinValue > 0 then inw.flength between :lengthMinValue and :lengthMaxValue else 1=1 end)"
+			+ " and (case when :widthMinValue > 0 then inw.fwidth between :widthMinValue and :widthMaxValue else 1=1 end)"
+			+ " and (case when :ageingMinValue > 0 then DATEDIFF(curdate(), date_format(inw.dreceiveddate, '%Y-%m-%d')) between :ageingMinValue and :ageingMaxValue else 1=1 end)"
+			+ " and (case when :scInwardIdFilter is not null and LENGTH(:scInwardIdFilter) > 0 then inw.customerbatchid = :scInwardIdFilter else 1=1 end)"
+			+ " and (case when :batchNoFilter is not null and LENGTH(:batchNoFilter) > 0 then inw.coilnumber = :batchNoFilter else 1=1 end)"
+			+ " and (inw.coilnumber like %:searchText% or inw.customerbatchid like %:searchText% or mat.vdescription like %:searchText%"
+			+ " or inw.customerinvoiceno like %:searchText% or party.partyname like %:searchText%)"
+			+ " ) inw where 1=1 ",
+		countQuery = "select count(distinct inw.inwardentryid) " + WIP_INWARD_FROM
+			+ " and (case when :materialFilterValue > 0 then inw.nmatid = :materialFilterValue else 1=1 end)"
+			+ " and (case when :gradeFilterValue > 0 then inw.materialgradeid = :gradeFilterValue else 1=1 end)"
+			+ " and (case when :thicknessMinValue > 0 then inw.fthickness between :thicknessMinValue and :thicknessMaxValue else 1=1 end)"
+			+ " and (case when :lengthMinValue > 0 then inw.flength between :lengthMinValue and :lengthMaxValue else 1=1 end)"
+			+ " and (case when :widthMinValue > 0 then inw.fwidth between :widthMinValue and :widthMaxValue else 1=1 end)"
+			+ " and (case when :ageingMinValue > 0 then DATEDIFF(curdate(), date_format(inw.dreceiveddate, '%Y-%m-%d')) between :ageingMinValue and :ageingMaxValue else 1=1 end)"
+			+ " and (case when :scInwardIdFilter is not null and LENGTH(:scInwardIdFilter) > 0 then inw.customerbatchid = :scInwardIdFilter else 1=1 end)"
+			+ " and (case when :batchNoFilter is not null and LENGTH(:batchNoFilter) > 0 then inw.coilnumber = :batchNoFilter else 1=1 end)"
+			+ " and (inw.coilnumber like %:searchText% or inw.customerbatchid like %:searchText% or mat.vdescription like %:searchText%"
+			+ " or inw.customerinvoiceno like %:searchText% or party.partyname like %:searchText%)",
+		nativeQuery = true)
+	Page<Object[]> listWIPInwards(
+			@Param("searchText") String searchText,
+			@Param("partyIds") List<Integer> partyIds,
+			@Param("partyIdsFlag") boolean partyIdsFlag,
+			@Param("locationIds") List<Integer> locationIds,
+			@Param("locationIdsFlag") boolean locationIdsFlag,
+			@Param("materialFilterValue") int materialFilterValue,
+			@Param("gradeFilterValue") int gradeFilterValue,
+			@Param("thicknessMinValue") float thicknessMinValue,
+			@Param("thicknessMaxValue") float thicknessMaxValue,
+			@Param("lengthMinValue") float lengthMinValue,
+			@Param("lengthMaxValue") float lengthMaxValue,
+			@Param("widthMinValue") float widthMinValue,
+			@Param("widthMaxValue") float widthMaxValue,
+			@Param("ageingMinValue") int ageingMinValue,
+			@Param("ageingMaxValue") int ageingMaxValue,
+			@Param("scInwardIdFilter") String scInwardIdFilter,
+			@Param("batchNoFilter") String batchNoFilter,
+			Pageable pageable);
+
+	/** WIP inwards for a plan (instruction) id search. */
+	@Query(value = WIP_INWARD_SELECT + WIP_INWARD_FROM
+			+ " and (case when :status > 0 then inw.vstatus = :status else 1=1 end)"
+			+ " and ins.instructionid = :searchText"
+			+ " ) inw where 1=1 ",
+		countQuery = "select count(distinct inw.inwardentryid) " + WIP_INWARD_FROM
+			+ " and (case when :status > 0 then inw.vstatus = :status else 1=1 end)"
+			+ " and ins.instructionid = :searchText",
+		nativeQuery = true)
+	Page<Object[]> wipInwardIdListPlanId(
+			@Param("searchText") String searchText,
+			@Param("status") int status,
+			@Param("partyIds") List<Integer> partyIds,
+			@Param("partyIdsFlag") boolean partyIdsFlag,
+			@Param("locationIds") List<Integer> locationIds,
+			@Param("locationIdsFlag") boolean locationIdsFlag,
+			Pageable pageable);
+
+	/*
+	 * WIP packet rows. Column order (used by InwardEntryController.wiplist):
+	 * 0 instructionid, 1 inwardentryid, 2 coilnumber, 3 customerbatchid, 4 coilage, 5 partyname, 6 inwardstatus,
+	 * 7 material, 8 gradename, 9 subgradename, 10 mm_id, 11 flength, 12 fthickness, 13 fwidth, 14 fpresent, 15 grossweight,
+	 * 16 actuallength, 17 actualnoofpieces, 18 actualweight, 19 actualwidth, 20 createdon, 21 instructiondate, 22 plannedlength,
+	 * 23 plannednoofpieces, 24 plannedweight, 25 plannedwidth, 26 additional_weight, 27 classification_tag,
+	 * 28 enduser_tag_name, 29 packetstatus, 30 processname, 31 sono, 32 createdby, 33 wipqty (stock_summary_report_vw)
+	 * Aspen has no sub grade / additional weight / sales order, so those are returned empty.
+	 */
+	String WIP_PACKET_SELECT = "select instructionid, inwardentryid, coilnumber, customerbatchid, coilage, partyname, inwardstatus, material, gradename, subgradename, mm_id,"
+			+ " flength, fthickness, fwidth, fpresent, grossweight, actuallength, actualnoofpieces, actualweight, actualwidth, createdon, instructiondate,"
+			+ " plannedlength, plannednoofpieces, plannedweight, plannedwidth, additional_weight, classification_tag, enduser_tag_name, packetstatus,"
+			+ " processname, sono, createdby, wipqty"
+			+ " from ("
+			+ " select distinct parent.inwardentryid, parent.customerbatchid, mat.material_Code as mm_id, party.partyname, parent.coilnumber,"
+			+ " DATEDIFF(curdate(), date_format(parent.dreceiveddate, '%Y-%m-%d')) coilage,"
+			+ " (select stts.statusname from product_status stts where stts.statusid = parent.vstatus limit 1) as inwardstatus,"
+			+ " mat.vdescription as material, grade.gradename as gradename, CAST(NULL AS CHAR) as subgradename,"
+			+ " (select s.wipqty from stock_summary_report_vw s where s.coilnumber = parent.coilnumber limit 1) as wipqty,"
+			+ " parent.flength, parent.fthickness, parent.fwidth, parent.fpresent, parent.grossweight,"
+			+ " child.instructionid, child.actuallength, child.actualnoofpieces, child.actualweight, child.actualwidth, child.createdon,"
+			+ " child.instructiondate, child.plannedlength, child.plannednoofpieces, child.plannedweight, child.plannedwidth,"
+			+ " CAST(NULL AS DECIMAL(15,3)) as additional_weight,"
+			+ " (select classification_name from product_packet_classification where classification_id = child.packet_classification_id) as classification_tag,"
+			+ " (select tag_name from product_enduser_tags where tag_id = child.enduser_tag_id) as enduser_tag_name,"
+			+ " (select stts.statusname from product_status stts where stts.statusid = child.status limit 1) as packetstatus,"
+			+ " (select process.processname from product_process process where process.processid = child.processid) as processname,"
+			+ " ' ' as sono, parent.createdby,"
+			+ " (select count(distinct a.instructionid) from product_instruction a where a.inwardid = parent.inwardentryid and a.status != 4 and a.parentgroupid = child.groupid) as siltcutcnt"
+			+ " from product_tblinwardentry parent"
+			+ " join product_tblpartydetails party on party.npartyid = parent.npartyid"
+			+ " left join product_tblmatdescription mat on mat.nmatid = parent.nmatid"
+			+ " left join product_material_grades grade on grade.gradeid = parent.materialgradeid ";
+
+	@Query(value = WIP_PACKET_SELECT
+			+ " left outer join product_instruction child on child.status = 2 and parent.inwardentryid = child.inwardid and child.isdeleted = 0"
+			+ " where parent.isdeleted = 0"
+			+ " and parent.inwardentryid in (:inwardIdList) order by FIELD(parent.inwardentryid, :inwardIdList)"
+			+ " ) a where 1=1 and case when siltcutcnt > 0 then 1=2 else 1=1 end", nativeQuery = true)
+	List<Object[]> wipListNewQuery(@Param("inwardIdList") List<Integer> inwardIdList);
+
+	@Query(value = WIP_PACKET_SELECT
+			+ " join product_instruction child on child.status = 2 and parent.inwardentryid = child.inwardid and child.isdeleted = 0"
+			+ " where parent.isdeleted = 0"
+			+ " and child.instructionid = :planId"
+			+ " ) a where 1=1 and case when siltcutcnt > 0 then 1=2 else 1=1 end", nativeQuery = true)
+	List<Object[]> wipListNewQueryWithPlanId(@Param("planId") String planId);
+
 }

@@ -16,6 +16,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -25,6 +26,8 @@ import com.steel.product.application.dto.TallyBillingInvoiceListDTO;
 import com.steel.product.application.dto.delivery.DeliveryDto;
 import com.steel.product.application.dto.delivery.DeliveryItemDetails;
 import com.steel.product.application.dto.delivery.DeliveryPacketsDto;
+import com.steel.product.application.dto.delivery.DeliveryResponseDto;
+import com.steel.product.application.dto.material.MaterialResponseDto;
 import com.steel.product.application.dto.delivery.TallyUpdateStatusDTO;
 import com.steel.product.application.dto.delivery.TallyUpdateSttsRequestDTO;
 import com.steel.product.application.dto.delivery.ValidatePriceMappingDTO;
@@ -343,6 +346,93 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
 
 	}
 
+	/** Sortable DC list fields: request field name (lower-cased) -> column of the DC list query. */
+	private static final java.util.Map<String, String> DC_SORT_COLUMNS = new java.util.HashMap<>();
+	static {
+		DC_SORT_COLUMNS.put("deliveryid", "deliveryid");
+		DC_SORT_COLUMNS.put("dcnumber", "deliveryid");
+		DC_SORT_COLUMNS.put("dcno", "deliveryid");
+		DC_SORT_COLUMNS.put("coilnumber", "coilnumber");
+		DC_SORT_COLUMNS.put("customerbatchid", "customerbatchid");
+		DC_SORT_COLUMNS.put("createdon", "createdon");
+		DC_SORT_COLUMNS.put("date", "createdon");
+	}
+
+	@Override
+	public Page<Object[]> listAllDeliveryList(int pageNo, int pageSize, String searchText, String partyId,
+			String sortColumn, String sortOrder) {
+		Sort defaultSort = Sort.by("deliveryid").descending();
+		Sort sort = defaultSort;
+		String column = sortColumn != null ? DC_SORT_COLUMNS.get(sortColumn.trim().toLowerCase()) : null;
+		String order = sortOrder != null ? sortOrder.trim().toLowerCase() : "";
+		if (column != null) {
+			Sort columnSort = Sort.by(column);
+			columnSort = ("desc".equals(order) || "descend".equals(order)) ? columnSort.descending() : columnSort.ascending();
+			sort = "deliveryid".equals(column) ? columnSort : columnSort.and(defaultSort); // DC no as tie-breaker
+		}
+		Pageable pageable = PageRequest.of(pageNo - 1, pageSize, sort);
+
+		AdminUserEntity adminUserEntity = commonUtil.getUserDetails();
+		List<Integer> partyIds = new ArrayList<>();
+		if (partyId != null && partyId.length() > 0) {
+			partyIds.add(Integer.parseInt(partyId));
+		} else if (!CollectionUtils.isEmpty(adminUserEntity.getUserPartyMap())) {
+			partyIds = adminUserEntity.getUserPartyMap().stream().map(UserPartyMap::getPartyId).collect(Collectors.toList());
+		}
+		List<Integer> locationIds = new ArrayList<>();
+		if (!CollectionUtils.isEmpty(adminUserEntity.getLocationMap())) {
+			locationIds = adminUserEntity.getLocationMap().stream().map(UserLocationMappingEntity::getLocationId).collect(Collectors.toList());
+		}
+		boolean partyIdsFlag = !partyIds.isEmpty();
+		boolean locationIdsFlag = !locationIds.isEmpty();
+		// MySQL rejects "in ()", so an unused filter list gets a dummy value (the flag disables the filter)
+		return deliveryDetailsRepo.listAllDeliveryList(searchText != null ? searchText.trim() : "",
+				partyIdsFlag ? partyIds : java.util.Collections.singletonList(-1), partyIdsFlag,
+				locationIdsFlag ? locationIds : java.util.Collections.singletonList(-1), locationIdsFlag,
+				pageable);
+	}
+
+	@Override
+	public List<DeliveryPacketsDto> getDeliveryDetails(List<Integer> deliveryIdList, java.util.Map<Integer, String> userMap) {
+		if (CollectionUtils.isEmpty(deliveryIdList)) {
+			return new ArrayList<>();
+		}
+		java.util.Map<Integer, DeliveryPacketsDto> byId = new java.util.HashMap<>();
+		for (Object[] result : deliveryDetailsRepo.getDeliveryDetails(deliveryIdList)) {
+			DeliveryPacketsDto parent = new DeliveryPacketsDto();
+			DeliveryResponseDto deliveryDetails = new DeliveryResponseDto();
+			deliveryDetails.setDeliveryId(result[0] != null ? ((Number) result[0]).intValue() : null);
+			deliveryDetails.setVehicleNo(result[1] != null ? result[1].toString() : null);
+			deliveryDetails.setPackingRateId(result[2] != null ? ((Number) result[2]).intValue() : null);
+			deliveryDetails.setLaminationId(result[3] != null ? ((Number) result[3]).intValue() : null);
+			deliveryDetails.setTotalWeight(result[4] != null ? ((Number) result[4]).floatValue() : null);
+			deliveryDetails.setCreatedBy(result[5] != null ? ((Number) result[5]).intValue() : null);
+			deliveryDetails.setCreatedByName(userMap.get(deliveryDetails.getCreatedBy()));
+			deliveryDetails.setUpdatedBy(result[6] != null ? ((Number) result[6]).intValue() : null);
+			deliveryDetails.setCreatedOn(result[7] != null ? (java.util.Date) result[7] : null);
+			deliveryDetails.setUpdatedOn(result[8] != null ? (java.util.Date) result[8] : null);
+			deliveryDetails.setCustomerInvoiceNo(result[9] != null ? result[9].toString() : null);
+			deliveryDetails.setCustomerInvoiceDate(result[10] != null ? (java.util.Date) result[10] : null);
+			deliveryDetails.setDeleted(result[11] != null ? (Boolean) result[11] : null);
+			parent.setDeliveryDetails(deliveryDetails);
+			parent.setPartyName(result[12] != null ? result[12].toString() : null);
+			parent.setCoilNumber(result[13] != null ? result[13].toString() : null);
+			parent.setCustomerBatchId(result[14] != null ? result[14].toString() : null);
+			parent.setfThickness(result[15] != null ? ((Number) result[15]).floatValue() : null);
+			parent.setNoofPackets(result[16] != null ? ((Number) result[16]).intValue() : 0);
+			if (result[17] != null) {
+				MaterialResponseDto material = new MaterialResponseDto();
+				material.setMatId(((Number) result[17]).intValue());
+				material.setDescription(result[18] != null ? result[18].toString() : null);
+				material.setMaterialCode(result[19] != null ? result[19].toString() : null);
+				parent.setMaterialResponseDto(material);
+			}
+			byId.put(deliveryDetails.getDeliveryId(), parent);
+		}
+		// keep the (sorted) page order
+		return deliveryIdList.stream().map(byId::get).filter(java.util.Objects::nonNull).collect(Collectors.toList());
+	}
+
     @Override
     public List<Instruction> findInstructionsByDeliveryId(Integer deliveryId) {
         return deliveryDetailsRepo.findInstructionsByDeliveryId(deliveryId);
@@ -603,6 +693,33 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
 		response.setTotalWeight(totalWeight.setScale(3, RoundingMode.HALF_EVEN));
 	}
 
+	/**
+	 * Coil wise summary for full handling (whole coil delivered): each inward counts as one packet,
+	 * weight = present weight of the coil (same weight used for pricing).
+	 */
+	private void setCoilWisePacketSummary(PriceCalculateResponseDTO response, List<InwardEntry> inwardEntries) {
+		List<CoilWisePacketSummaryDTO> coilWiseList = new ArrayList<>();
+		int totalPackets = 0;
+		BigDecimal totalWeight = BigDecimal.ZERO;
+		for (InwardEntry inw : inwardEntries) {
+			CoilWisePacketSummaryDTO dto = new CoilWisePacketSummaryDTO();
+			dto.setInwardId(inw.getInwardEntryId());
+			dto.setCoilNo(inw.getCoilNumber() != null ? inw.getCoilNumber() : "");
+			dto.setCustomerBatchNo(inw.getCustomerBatchId() != null ? inw.getCustomerBatchId() : "");
+			BigDecimal weight = inw.getFpresent() != null
+					? new BigDecimal(Float.toString(inw.getFpresent())).setScale(3, RoundingMode.HALF_EVEN)
+					: BigDecimal.ZERO;
+			dto.setTotalNoOfPackets(1);
+			dto.setTotalWeight(weight);
+			coilWiseList.add(dto);
+			totalPackets += 1;
+			totalWeight = totalWeight.add(weight);
+		}
+		response.setCoilWiseSummaryList(coilWiseList);
+		response.setTotalNoOfPackets(totalPackets);
+		response.setTotalWeight(totalWeight.setScale(3, RoundingMode.HALF_EVEN));
+	}
+
 	@Override
 	@Transactional
 	public DeliveryDetails updateTallyStatus(TallyUpdateSttsRequestDTO deliveryDto) {
@@ -628,10 +745,12 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
 			List<Integer> inwardList = deliveryDto.getInwardList();
 			boolean mainStts = false;
 			List<PriceCalculateDTO> priceDetailsList=new ArrayList<>();
+			List<InwardEntry> inwardEntries = new ArrayList<>();
 
 			for (Integer inwardId  : inwardList) {
 				InwardEntry inwardEntry =  inwardEntryService.getByEntryId(inwardId);
-					 
+				inwardEntries.add(inwardEntry);
+
 				boolean innerStts = false;
 				
 				PriceCalculateDTO priceCalculateDTO = priceMasterService.calculateInwardWisePrice(inwardEntry, deliveryDto.getPackingRateId(), deliveryDto.getLaminationId());
@@ -687,7 +806,7 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
 			    priceCalculateResponseDTO.setRemarks("This thickness range already has a value (rate) defined. Please recheck.");
 			}
 			priceCalculateResponseDTO.setPriceDetailsList(priceDetailsList);
-      
+			setCoilWisePacketSummary(priceCalculateResponseDTO, inwardEntries);
 		} catch (Exception e) {
 			e.printStackTrace();
 		}

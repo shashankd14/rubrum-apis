@@ -32,6 +32,16 @@ public class DeliveryResponseDto {
 
     private List<InstructionResponseDto> instruction;
 
+    private String createdByName;
+
+    public String getCreatedByName() {
+        return createdByName;
+    }
+
+    public void setCreatedByName(String createdByName) {
+        this.createdByName = createdByName;
+    }
+
     public Integer getDeliveryId() {
         return deliveryId;
     }

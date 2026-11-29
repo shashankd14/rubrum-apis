@@ -1,5 +1,6 @@
 package com.steel.product.application.controller;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,17 +21,18 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.steel.product.application.dto.delivery.DeliveryDto;
 import com.steel.product.application.dto.delivery.DeliveryPacketsDto;
 import com.steel.product.application.dto.delivery.ValidatePriceMappingDTO;
+import com.steel.product.application.dto.inward.SearchListPageRequest;
 import com.steel.product.application.dto.pdf.PdfDto;
 import com.steel.product.application.dto.pricemaster.PriceCalculateResponseDTO;
 import com.steel.product.application.entity.DeliveryDetails;
 import com.steel.product.application.entity.Instruction;
 import com.steel.product.application.entity.InwardEntry;
+import com.steel.product.application.oauth.service.UserInfoService;
 import com.steel.product.application.service.DeliveryDetailsService;
 import com.steel.product.application.service.InwardEntryService; // TODO: confirm actual package/service name
 import com.steel.product.application.service.LocationMasterService;
@@ -54,26 +56,39 @@ public class DeliveryDetailsController {
     private InwardEntryService inwdEntrySvc;
 
     @Autowired
+    private UserInfoService userInfoService;
+
+    @Autowired
     private LocationMasterService locationMasterService;
 
     @Autowired
     private PdfService pdfService;
     
     @Autowired
-    private StatusService statusService;
+    private StatusService statusService;	
 
-	@GetMapping({ "/list/{pageNo}/{pageSize}" })
-	public ResponseEntity<Object> findAllWithPagination(@PathVariable int pageNo, @PathVariable int pageSize,
-			@RequestParam(required = false, name = "searchText") String searchText,
-			@RequestParam(required = false, name = "partyId") String partyId) {
+	@PostMapping("/list")
+	public ResponseEntity<Object> findAllWithPagination(@RequestBody SearchListPageRequest request) {
+		log.info("in findAllDeliveryList ");
 
 		Map<String, Object> response = new HashMap<>();
-		Page<DeliveryDetails> pageResult = deliveryDetailsService.deliveryListPagination(pageNo, pageSize, searchText, partyId);
-		List<DeliveryPacketsDto> list = pageResult.getContent().stream().map(inw -> new DeliveryPacketsDto(inw)).collect(Collectors.toList());
-		response.put("content", list);
-		response.put("currentPage", pageResult.getNumber());
-		response.put("totalItems", pageResult.getTotalElements());
-		response.put("totalPages", pageResult.getTotalPages());
+		Page<Object[]> packetsList1 = deliveryDetailsService.listAllDeliveryList(request.getPageNo() != null ? request.getPageNo() : 1,
+				request.getPageSize() != null ? request.getPageSize() : 15, request.getSearchText(), request.getPartyId(),
+				request.getSortColumn(), request.getSortOrder());
+
+		List<Integer> deliveryIdList = new ArrayList<>();
+		for (Object[] result : packetsList1) {
+			deliveryIdList.add(result[0] != null ? ((Number) result[0]).intValue() : null);
+		}
+		Map<Integer, String> userMap = userInfoService.getAllActiveUserNameMap();
+
+		log.info("In findAllDeliveryList === " + deliveryIdList);
+		List<DeliveryPacketsDto> deliveryDetails = deliveryDetailsService.getDeliveryDetails(deliveryIdList, userMap);
+
+		response.put("content", deliveryDetails);
+		response.put("currentPage", packetsList1.getNumber());
+		response.put("totalItems", packetsList1.getTotalElements());
+		response.put("totalPages", packetsList1.getTotalPages());
 		return new ResponseEntity<Object>(response, HttpStatus.OK);
 	}
 	

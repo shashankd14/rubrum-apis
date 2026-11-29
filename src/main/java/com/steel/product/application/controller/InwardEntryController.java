@@ -2,7 +2,9 @@ package com.steel.product.application.controller;
 
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -38,6 +40,10 @@ import com.steel.product.application.dto.inward.EndUserTagWisePacketsDTO;
 import com.steel.product.application.dto.inward.InwardDto;
 import com.steel.product.application.dto.inward.InwardEntryResponseDto;
 import com.steel.product.application.dto.inward.SearchListPageRequest;
+import com.steel.product.application.dto.inward.WIPListResponseDTO;
+import com.steel.product.application.dto.inward.PartyWiseListResponseDTO;
+import com.steel.product.application.dto.instruction.WIPChildListResponseDTO;
+import com.steel.product.application.oauth.service.UserInfoService;
 import com.steel.product.application.entity.InwardDoc;
 import com.steel.product.application.entity.InwardEntry;
 import com.steel.product.application.service.AWSS3Service;
@@ -86,6 +92,8 @@ public class InwardEntryController {
 
 	private InwardDocService inwardDocService;
 
+	private UserInfoService userInfoService;
+
 	private Timestamp timestamp = new Timestamp(System.currentTimeMillis());
 
 	@Autowired
@@ -93,7 +101,9 @@ public class InwardEntryController {
 			StatusService statusService, MaterialDescriptionService matDescService,
 			MaterialGradeService matGradeService, UserService userSerive, AWSS3Service awsS3Service,
 			InwardDocService inwardDocService, CommonUtil commonUtil, LocationMasterService locationMasterService,
-			PacketClassificationService packetClassificationService, EndUserTagsService endUserTagsService) {
+			PacketClassificationService packetClassificationService, EndUserTagsService endUserTagsService,
+			UserInfoService userInfoService) {
+		this.userInfoService = userInfoService;
 		this.inwdEntrySvc = inwdEntrySvc;
 		this.partyDetailsService = partyDetailsService;
 		this.statusService = statusService;
@@ -307,6 +317,7 @@ public class InwardEntryController {
 	@PostMapping({ "/partywiselist" })
 	public ResponseEntity<Object> partywiselist(@RequestBody SearchListPageRequest searchListPageRequest) {
 		Map<String, Object> response = new HashMap<>();
+		log.info("in partywiselist ");
 
 		if ("ENDUSER".equals(searchListPageRequest.getLoginType())) {
 			Page<Object[]> pageResult = inwdEntrySvc.partywiselistEndUserTagWise(searchListPageRequest);
@@ -324,6 +335,7 @@ public class InwardEntryController {
 				dto.setEndUserTagName(result[8] != null ? (String) result[8] : null);
 				dto.setInwardStatus(result[9] != null ? (String) result[9] : null);
 				dto.setPacketStatus(result[10] != null ? (String) result[10] : null);
+				dto.setCreatedBy(result[11] != null ? (String) result[11] : null);
 				responseList.add(dto);
 			}
 			response.put("content", responseList);
@@ -332,13 +344,11 @@ public class InwardEntryController {
 			response.put("totalPages", pageResult.getTotalPages());
 			return new ResponseEntity<Object>(response, HttpStatus.OK);
 		} else {
-			Page<InwardEntry> pageResult = inwdEntrySvc.partywiselist(searchListPageRequest);
-			List<Object> inwardList = pageResult.stream().map(inw -> InwardEntry.valueOfResponse(inw))
-					.collect(Collectors.toList());
-			response.put("content", inwardList);
-			response.put("currentPage", pageResult.getNumber());
-			response.put("totalItems", pageResult.getTotalElements());
-			response.put("totalPages", pageResult.getTotalPages());
+			Page<Object[]> packetsList1 = inwdEntrySvc.listAllLocationWiseInwards(searchListPageRequest);
+			response.put("content", buildInwardList(packetsList1));
+			response.put("currentPage", packetsList1.getNumber());
+			response.put("totalItems", packetsList1.getTotalElements());
+			response.put("totalPages", packetsList1.getTotalPages());
 
 			String partyIdStr = searchListPageRequest.getPartyId();
 			if (partyIdStr != null && !partyIdStr.trim().isEmpty() && Integer.parseInt(partyIdStr.trim()) > 0) {
@@ -348,6 +358,104 @@ public class InwardEntryController {
 			}
 			return new ResponseEntity<Object>(response, HttpStatus.OK);
 		}
+	}
+
+	//  This is for Inward List
+	@PostMapping({ "/inwardlist" })
+	public ResponseEntity<Object> inwardList(@RequestBody SearchListPageRequest searchListPageRequest) {
+		log.info("in inwardList ");
+		Map<String, Object> response = new HashMap<>();
+		// page of inward ids (filtered + sorted: coil no, customer batch id, thickness, width, net weight, end user)
+		Page<Object[]> packetsList1 = inwdEntrySvc.inwardListPage(searchListPageRequest);
+		// inward + packet rows for the page ids via native query (no JPA entity loading), one DTO per inward
+		response.put("content", buildInwardList(packetsList1));
+		response.put("currentPage", packetsList1.getNumber());
+		response.put("totalItems", packetsList1.getTotalElements());
+		response.put("totalPages", packetsList1.getTotalPages());
+		return new ResponseEntity<Object>(response, HttpStatus.OK);
+	}
+
+	/**
+	 * Inward rows for a page of inward ids (partywiselist / inwardlist): runs the native details query and groups the
+	 * inward + packet rows into one DTO per inward, keeping the page order.
+	 */
+	private List<PartyWiseListResponseDTO> buildInwardList(Page<Object[]> page) {
+		List<Integer> inwardIdList = new ArrayList<>();
+		for (Object[] result : page) {
+			inwardIdList.add(result[0] != null ? ((Number) result[0]).intValue() : null);
+		}
+		log.info("In InwardEntryController.inwardIdList === " + inwardIdList);
+		Map<Integer, String> userMap = userInfoService.getAllActiveUserNameMap();
+		{ // inward + packet rows (native query, page order) -> one DTO per inward
+			Map<Integer, PartyWiseListResponseDTO> inwardMap = new LinkedHashMap<>();
+			for (Object[] r : inwdEntrySvc.partyWiseListDetails(inwardIdList)) {
+				Integer inwardId = toInt(r[0]);
+				PartyWiseListResponseDTO parent = inwardMap.get(inwardId);
+				if (parent == null) {
+					parent = new PartyWiseListResponseDTO();
+					parent.setInwardEntryId(inwardId);
+					parent.setCoilNumber(toStr(r[1]));
+					parent.setCustomerBatchId(toStr(r[2]));
+					parent.setCoilAge(toInt(r[3]));
+					parent.setPartyId(toInt(r[4]));
+					parent.setPartyName(toStr(r[5]));
+					parent.setInwardStatus(toStr(r[6]));
+					parent.setMaterialDesc(toStr(r[7]));
+					parent.setMaterialGrade(toStr(r[8]));
+					parent.setFThickness(toFloat(r[9]));
+					parent.setFWidth(toFloat(r[10]));
+					parent.setFLength(toFloat(r[11]));
+					parent.setFQuantity(toFloat(r[12]));
+					parent.setFpresent(toFloat(r[13]));
+					parent.setInStockWeight(toFloat(r[14]));
+					parent.setGrossWeight(toFloat(r[15]));
+					parent.setNoofpieces(toInt(r[16]));
+					parent.setCustomerInvoiceNo(toStr(r[17]));
+					parent.setDReceivedDate((Date) r[18]);
+					parent.setCreatedOn((Date) r[19]);
+					parent.setCreatedBy(toInt(r[20]));
+					parent.setCreatedByName(parent.getCreatedBy() != null ? userMap.get(parent.getCreatedBy()) : null);
+					parent.setNetWeight(parent.getFQuantity());
+					parent.setEndUserTagName(toStr(r[36]));
+					parent.setInstruction(new ArrayList<>());
+					inwardMap.put(inwardId, parent);
+				}
+				if (r[21] != null) {
+					WIPChildListResponseDTO child = new WIPChildListResponseDTO();
+					child.setInwardEntryId(inwardId);
+					child.setInstructionId(toInt(r[21]));
+					child.setPlannedLength(toFloat(r[22]));
+					child.setPlannedWidth(toFloat(r[23]));
+					child.setPlannedWeight(toFloat(r[24]));
+					child.setPlannedNoOfPieces(toInt(r[25]));
+					child.setActualLength(toFloat(r[26]));
+					child.setActualWidth(toFloat(r[27]));
+					child.setActualWeight(toFloat(r[28]));
+					child.setActualNoOfPieces(toInt(r[29]));
+					child.setInstructionDate((Date) r[30]);
+					child.setStatusName(toStr(r[31]));
+					child.setProcessName(toStr(r[32]));
+					child.setClassificationName(toStr(r[33]));
+					child.setEndUserTagName(toStr(r[34]));
+					child.setRemarks(toStr(r[35]));
+					parent.getInstruction().add(child);
+				}
+			}
+			return new ArrayList<>(inwardMap.values());
+		}
+	}
+
+	// null-safe converters for native query columns (MySQL may return Integer/Long/BigInteger/Float/Double/BigDecimal)
+	private static Integer toInt(Object v) {
+		return v != null ? ((Number) v).intValue() : null;
+	}
+
+	private static Float toFloat(Object v) {
+		return v != null ? ((Number) v).floatValue() : null;
+	}
+
+	private static String toStr(Object v) {
+		return v != null ? v.toString() : null;
 	}
 
 	private static java.math.BigDecimal toThreeDecimals(Object value) {
@@ -360,7 +468,7 @@ public class InwardEntryController {
 	}
 
 	//  This is for Inward List
-	@GetMapping({ "/list/{pageNo}/{pageSize}" })
+	@GetMapping({ "/listOLD/{pageNo}/{pageSize}" })
 	public ResponseEntity<Object> findAllWithPagination(@PathVariable int pageNo, @PathVariable int pageSize,
 			@RequestParam(required = false, name = "searchText") String searchText,
 			@RequestParam(required = false, name = "partyId") String partyId) {
@@ -381,8 +489,99 @@ public class InwardEntryController {
 		return new ResponseEntity<Object>(response, HttpStatus.OK);
 	}
 	
+	@PostMapping({ "/wiplist" })
+	public ResponseEntity<Object> wiplist(@RequestBody SearchListPageRequest request) {
+		log.info("in wiplist ");
+		Map<String, Object> response = new HashMap<>();
+		Page<Object[]> packetsList1 = null;
+		if (request.getSearchText() != null && request.getSearchText().length() > 0) {
+			packetsList1 = inwdEntrySvc.wipInwardIdListPlanId(request);
+		} else {
+			packetsList1 = inwdEntrySvc.listWIPInwards(request);
+		}
+
+		List<Integer> inwardIdList = new ArrayList<>();
+		for (Object[] result : packetsList1) {
+			Integer inwardId = (result[0] != null ? (Integer) result[0] : null);
+			inwardIdList.add(inwardId);
+		}
+		List<Object[]> packetsList = null;
+		if (request.getSearchText() != null && request.getSearchText().length() > 0) {
+			packetsList = inwdEntrySvc.wipListNewQueryWithPlanId(request.getSearchText());
+		} else {
+			packetsList = inwdEntrySvc.wipListNewQuery(inwardIdList);
+		}
+		Map<Integer, String> userMap = userInfoService.getAllActiveUserNameMap();
+
+		Map<Integer, WIPListResponseDTO> inwardMap = new LinkedHashMap<>();
+		List<WIPChildListResponseDTO> childList = new ArrayList<WIPChildListResponseDTO>();
+		for (Object[] result : packetsList) {
+			WIPChildListResponseDTO child = new WIPChildListResponseDTO();
+			WIPListResponseDTO parent = new WIPListResponseDTO();
+			parent.setInwardEntryId(result[1] != null ? (Integer) result[1] : null);
+			parent.setCoilNumber(result[2] != null ? (String) result[2] : null);
+			parent.setCustomerBatchId(result[3] != null ? (String) result[3] : null);
+			parent.setCoilAge( result[4] != null ? (Integer) result[4] : null);
+			parent.setPartyName(result[5] != null ? (String) result[5] : null);
+			parent.setInwardStatus( result[6] != null ? (String) result[6] : null);
+			parent.setMaterialDesc(result[7] != null ? (String) result[7] : null);
+			parent.setMaterialGrade(result[8] != null ? (String) result[8] : null);
+			parent.setMaterialSubGrade(result[9] != null ? (String) result[9] : null);
+			parent.setMmId(result[10] != null ? (String) result[10] : null);
+			parent.setFLength(result[11] != null ? (Float) result[11] : null);
+			parent.setFThickness(result[12] != null ? (Float) result[12] : null);
+			parent.setFWidth(result[13] != null ? (Float) result[13] : null);
+			parent.setFpresent(result[14] != null ? (Float) result[14] : null);
+			parent.setGrossWeight(result[15] != null ? (Float) result[15] : null);
+
+			parent.setCreatedByName(userMap.get(result[32] != null ? (Integer) result[32] : 0));
+			if (result[33] != null && !result[33].toString().trim().isEmpty()) {
+				try {
+					parent.setWipQty(Float.parseFloat(result[33].toString().trim()));
+				} catch (NumberFormatException e) {
+					log.warn("Invalid wipQty '{}' for coil {}", result[33], parent.getCoilNumber());
+				}
+			}
+
+			child.setInstructionId(result[0] != null ? (Integer) result[0] : null);
+			child.setActualLength(result[16] != null ? (Float) result[16] : null);
+			child.setActualNoOfPieces(result[17] != null ? (Integer) result[17] : null);
+			child.setActualWeight(result[18] != null ? (Float) result[18] : null);
+			child.setActualWidth(result[19] != null ? (Float) result[19] : null);
+			child.setInstructionDate(result[21] != null ? (Date) result[21] : null);
+			child.setPlannedLength(result[22] != null ? (Float) result[22] : null);
+			child.setPlannedNoOfPieces(result[23] != null ? (Integer) result[23] : null);
+			child.setPlannedWeight(result[24] != null ? (Float) result[24] : null);
+			child.setPlannedWidth(result[25] != null ? (Float) result[25] : null);
+			child.setAdditionalWeight( result[26] != null ? ((Number) result[26]).floatValue() : null);
+			child.setClassificationName(result[27] != null ? (String) result[27] : null);
+			child.setEndUserTagName(result[28] != null ? (String) result[28] : null);
+			child.setStatusName(result[29] != null ? (String) result[29] : null);
+			child.setProcessName(result[30] != null ? (String) result[30] : null);
+			child.setSoNo(result[31] != null ? (String) result[31] : null);
+
+			if (inwardMap.get(parent.getInwardEntryId()) != null) {
+				childList = inwardMap.get(parent.getInwardEntryId()).getInstruction();
+				childList.add(child);
+				parent.setInstruction(childList);
+			} else {
+				childList = new ArrayList<WIPChildListResponseDTO>();
+				childList.add(child);
+				parent.setInstruction(childList);
+			}
+			inwardMap.put(parent.getInwardEntryId(), parent);
+		}
+		List<WIPListResponseDTO> inwardList = new ArrayList<>(inwardMap.values());
+		log.info("In wiplist === " + inwardIdList);
+		response.put("content", inwardList);
+		response.put("currentPage", packetsList1.getNumber());
+		response.put("totalItems", packetsList1.getTotalElements());
+		response.put("totalPages", packetsList1.getTotalPages());
+		return new ResponseEntity<Object>(response, HttpStatus.OK);
+	}
+
 	//  This is for WIP List
-	@GetMapping({ "/wiplist/{pageNo}/{pageSize}" })
+	@GetMapping({ "/wiplistold/{pageNo}/{pageSize}" })
 	public ResponseEntity<Object> findAllWIPlistWithPagination(@PathVariable int pageNo, @PathVariable int pageSize,
 			@RequestParam(required = false, name = "searchText") String searchText,
 			@RequestParam(required = false, name = "partyId") String partyId) {

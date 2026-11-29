@@ -57,6 +57,14 @@ public interface InwardEntryService {
 
 	Map<String, String> getWipQtyByCoilNumbers(List<String> coilNumbers);
 
+	Page<Object[]> listWIPInwards(SearchListPageRequest searchListPageRequest);
+
+	Page<Object[]> wipInwardIdListPlanId(SearchListPageRequest searchListPageRequest);
+
+	List<Object[]> wipListNewQuery(List<Integer> inwardIdList);
+
+	List<Object[]> wipListNewQueryWithPlanId(String searchText);
+
 	QRCodeResponse getInwardQRCodeDetails(int inwardEntryId);
 
 	void updateQRCodeS3InwardPDF(String inwardId, String url);
@@ -72,6 +80,12 @@ public interface InwardEntryService {
 	public Page<InwardEntry> partywiselist(SearchListPageRequest searchListPageRequest);
 
 	public Page<Object[]> partywiselistEndUserTagWise(SearchListPageRequest searchListPageRequest);
+
+	Page<Object[]> listAllLocationWiseInwards(SearchListPageRequest searchListPageRequest);
+
+	/** Inward list page (POST /inwardlist): same query as the party wise register, inward list sort fields. */
+	Page<Object[]> inwardListPage(SearchListPageRequest searchListPageRequest);
+	List<Object[]> partyWiseListDetails(List<Integer> inwardIdList);
 
 	public Object[] getPartyWeightTotals(Integer partyId);
 
