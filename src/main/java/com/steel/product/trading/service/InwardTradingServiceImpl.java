@@ -28,6 +28,7 @@ import com.steel.product.trading.repository.MaterialDetailRepository;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -74,6 +75,9 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 
 	@Autowired
 	InwardOtherChargeRepository otherChargeRepository;
+
+	@Autowired
+	com.steel.product.trading.repository.InwardRecoveryRepository recoveryRepository;
 	
 	@Override
 	@Transactional
@@ -95,6 +99,11 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 			if (otherChargeLines != null) {
 				inwardTradingEntity.setOtherCharges(InwardOtherChargeRepository.total(otherChargeLines));
 			}
+			boolean deductFreight = Boolean.TRUE.equals(request.getDeductFreight());
+			boolean raiseDebitNote = Boolean.TRUE.equals(request.getRaiseDebitNote());
+			// Older clients send only the two flags; recovery details are saved when they are sent.
+			com.steel.product.trading.request.InwardRecovery recovery = request.getRecovery() == null ? null
+					: com.steel.product.trading.repository.InwardRecoveryRepository.normalize(request.getRecovery(), deductFreight, raiseDebitNote);
 			List<Map<String, Object>> qcCertificates = attachmentService.normalize(request.getQcCertificatesJson());
 			List<Map<String, Object>> documents = attachmentService.normalize(request.getDocumentsJson());
 			List<Map.Entry<InwardTradingChildEntity, List<Map<String, Object>>>> itemImages = new ArrayList<>();
@@ -215,6 +224,10 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 			if (otherChargeLines != null) {
 				otherChargeRepository.replace(inwardTradingEntity.getInwardId(), otherChargeLines);
 			}
+			com.steel.product.trading.request.InwardRecovery savedRecovery = null;
+			if (recovery != null) {
+				savedRecovery = recoveryRepository.save(inwardTradingEntity.getInwardId(), request.getVendorId(), recovery, deductFreight, raiseDebitNote, request.getUserId());
+			}
 			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.DOCUMENT, documents);
 			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.QC_CERTIFICATE, qcCertificates);
 			for (Map.Entry<InwardTradingChildEntity, List<Map<String, Object>>> images : itemImages) {
@@ -227,6 +240,7 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 			responseBody.put("inwardNo", inwardTradingEntity.getInwardNo());
 			responseBody.put("consignmentId", inwardTradingEntity.getConsignmentId());
 			responseBody.put("inwardStatus", inwardTradingEntity.getStatus());
+			if (savedRecovery != null && savedRecovery.getDebitNoteNo() != null) responseBody.put("debitNoteNo", savedRecovery.getDebitNoteNo());
 			response = new ResponseEntity<>(responseBody, new HttpHeaders(), HttpStatus.OK);
 		} catch (Exception e) {
 			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
@@ -256,6 +270,7 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 
 		Map<String, String> attachments = attachmentService.loadWithUrls(inwardIdsList);
 		Map<Integer, List<OtherChargeLine>> otherCharges = otherChargeRepository.load(inwardIdsList);
+		Map<Integer, com.steel.product.trading.request.InwardRecovery> recoveries = recoveryRepository.load(inwardIdsList);
 		Map<Integer, List<InwardTradingChildResponse>> map = new LinkedHashMap<>();
 		Map<Integer, InwardTradingResponse> inwardMap = new LinkedHashMap<>();
 		List<InwardTradingResponse> responseList = new ArrayList<>();
@@ -336,7 +351,8 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 			dto.setQcRemark(result[72] != null ? (String) result[72] : null);
 			dto.setQcCertificatesJson(attachments.getOrDefault(InwardAttachmentService.lookupKey(dto.getInwardId(), null, InwardAttachmentService.QC_CERTIFICATE), "[]"));
 			dto.setOtherCharges(result[74] != null ? (BigDecimal) result[74] : null);
-			childDTO.setInvoiceWeight(result[75] != null ? (BigDecimal) result[75] : null);			childDTO.setImagesJson(attachments.getOrDefault(InwardAttachmentService.lookupKey(dto.getInwardId(), childDTO.getItemchildId(), InwardAttachmentService.ITEM_IMAGE), "[]"));
+			childDTO.setInvoiceWeight(result[75] != null ? (BigDecimal) result[75] : null);
+			childDTO.setInvoiceNoofPieces(result[76] != null ? ((Number) result[76]).intValue() : null);			childDTO.setImagesJson(attachments.getOrDefault(InwardAttachmentService.lookupKey(dto.getInwardId(), childDTO.getItemchildId(), InwardAttachmentService.ITEM_IMAGE), "[]"));
 
 			if (map.get(dto.getInwardId()) != null) {
 				List<InwardTradingChildResponse> dummyList = map.get(dto.getInwardId());
@@ -363,6 +379,7 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 			if (inward != null) {
 				inward.setItemsList(map.get(inwardId));
 				inward.setOtherChargeLines(otherCharges.getOrDefault(inwardId, new ArrayList<>()));
+				inward.setRecovery(recoveries.get(inwardId));
 				responseList.add(inward);
 			}
 		}
@@ -526,4 +543,23 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 		throw new IllegalArgumentException("Inward purpose is required");
 	}
 
+
+	@Override
+	@Transactional
+	public com.steel.product.trading.request.InwardRecovery saveDebitNote(Integer inwardId, com.steel.product.trading.request.InwardRecovery recovery, Integer userId) {
+		if (inwardId == null || recovery == null) throw new IllegalArgumentException("Inward and debit note details are required.");
+		Integer vendorId = recoveryRepository.vendorOf(inwardId);
+		if (vendorId == null) throw new IllegalArgumentException("Inward entry not found.");
+		// Keep the freight deduction already saved for this inward.
+		com.steel.product.trading.request.InwardRecovery existing = recoveryRepository.load(Collections.singletonList(inwardId)).get(inwardId);
+		boolean deductFreight = existing != null && existing.getFreightAmount() != null;
+		if (deductFreight) {
+			recovery.setFreightQty(existing.getFreightQty());
+			recovery.setFreightRate(existing.getFreightRate());
+		}
+		com.steel.product.trading.request.InwardRecovery normalized = com.steel.product.trading.repository.InwardRecoveryRepository.normalize(recovery, deductFreight, true);
+		com.steel.product.trading.request.InwardRecovery saved = recoveryRepository.save(inwardId, vendorId, normalized, deductFreight, true, userId);
+		recoveryRepository.markDebitNoteRaised(inwardId);
+		return saved;
+	}
 }

@@ -41,6 +41,32 @@ public class InwardTradingController {
             .body(InwardMrnPdf.render(receipt));
     }
 
+    /** Debit note of a saved inward as a PDF. */
+    @GetMapping(value = "/inward/{id}/debit-note", produces = "application/pdf")
+    public ResponseEntity<byte[]> debitNote(@PathVariable Integer id) throws com.itextpdf.text.DocumentException {
+        InwardSearchRequest request = new InwardSearchRequest();
+        request.setInwardId(id); request.setPageNo(1); request.setPageSize(1); request.setSearchText("");
+        Object records = inwardTradingService.getInwardList(request).get("content");
+        if (!(records instanceof List) || ((List<?>) records).isEmpty()) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Inward record not found");
+        InwardTradingResponse inward = (InwardTradingResponse) ((List<?>) records).get(0);
+        if (inward.getRecovery() == null || inward.getRecovery().getDebitNoteNo() == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No debit note has been raised for this inward");
+        }
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_PDF)
+            .header("Content-Disposition", ContentDisposition.builder("inline").filename(inward.getRecovery().getDebitNoteNo() + ".pdf").build().toString())
+            .body(com.steel.product.trading.service.DebitNotePdf.render(inward, inward.getRecovery()));
+    }
+
+    /** Creates or updates the debit note of a saved inward. Body: { inwardId, userId, recovery }. */
+    @PostMapping(value = "/inward/debit-note/save", produces = "application/json")
+    public ResponseEntity<Object> saveDebitNote(@RequestBody InwardTradingRequest request) {
+        try {
+            return ResponseEntity.ok(inwardTradingService.saveDebitNote(request.getInwardId(), request.getRecovery(), request.getUserId()));
+        } catch (RuntimeException e) {
+            return com.steel.product.trading.exception.TradingErrors.failure("create the debit note", e);
+        }
+    }
+
 	@PostMapping(value = "/inward/save", produces = "application/json")
 	public ResponseEntity<Object> save(@RequestBody InwardTradingRequest inwardTradingRequest) {
 		return inwardTradingService.save(inwardTradingRequest);

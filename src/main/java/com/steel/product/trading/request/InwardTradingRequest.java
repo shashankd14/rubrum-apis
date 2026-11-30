@@ -98,6 +98,9 @@ public class InwardTradingRequest extends BaseRequest {
 
 	private Boolean raiseDebitNote;
 
+	/** Freight deduction and debit note details; used when deductFreight / raiseDebitNote is on. */
+	private InwardRecovery recovery;
+
 	private BigDecimal invoiceValue;
 
 	private Date receivedDate;

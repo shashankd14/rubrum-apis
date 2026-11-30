@@ -14,6 +14,9 @@ public interface InwardTradingService {
 
 	ResponseEntity<Object> save(InwardTradingRequest inwardTradingRequest);
 
+	/** Creates or updates the debit note of a saved inward; the freight deduction already saved is kept. */
+	com.steel.product.trading.request.InwardRecovery saveDebitNote(Integer inwardId, com.steel.product.trading.request.InwardRecovery recovery, Integer userId);
+
 	Map<String, Object> getInwardList(InwardSearchRequest searchPageRequest);
 
 	ResponseEntity<Object> inwardDelete(DeleteRequest deleteRequest);

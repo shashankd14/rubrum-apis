@@ -33,6 +33,9 @@ public class InwardTradingItemRequest {
 	/** Weight on the vendor invoice (KG); netWeight is the actual weight received. */
 	private BigDecimal invoiceWeight;
 
+	/** Pieces on the vendor invoice; actualNoofPieces is the count received. */
+	private Integer invoiceNoofPieces;
+
 	private BigDecimal weightVariance;
 
 	private Integer theoreticalNoofPieces;

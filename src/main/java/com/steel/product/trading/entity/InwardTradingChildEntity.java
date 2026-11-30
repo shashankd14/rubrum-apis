@@ -68,6 +68,10 @@ public class InwardTradingChildEntity {
 	@Column(name = "invoice_weight")
 	private BigDecimal invoiceWeight;
 
+	/** Pieces on the vendor invoice; actual_noof_pieces is the count received. */
+	@Column(name = "invoice_noof_pieces")
+	private Integer invoiceNoofPieces;
+
 	@Column(name = "weight_variance")
 	private BigDecimal weightVariance;
 

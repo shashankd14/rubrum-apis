@@ -97,6 +97,9 @@ public class InwardTradingResponse {
 
 	private Boolean deductFreight;
 
+	/** Freight deduction and debit note saved for this inward, if any. */
+	private com.steel.product.trading.request.InwardRecovery recovery;
+
 	private Boolean raiseDebitNote;
 
 	private Date createdOn;
