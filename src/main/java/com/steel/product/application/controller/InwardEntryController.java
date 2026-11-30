@@ -365,7 +365,7 @@ public class InwardEntryController {
 	public ResponseEntity<Object> inwardList(@RequestBody SearchListPageRequest searchListPageRequest) {
 		log.info("in inwardList ");
 		Map<String, Object> response = new HashMap<>();
-		// page of inward ids (filtered + sorted: coil no, customer batch id, thickness, width, net weight, end user)
+		// page of inward ids (filtered + sorted: coil no, customer batch id, thickness, width, net weight, end user, created on)
 		Page<Object[]> packetsList1 = inwdEntrySvc.inwardListPage(searchListPageRequest);
 		// inward + packet rows for the page ids via native query (no JPA entity loading), one DTO per inward
 		response.put("content", buildInwardList(packetsList1));

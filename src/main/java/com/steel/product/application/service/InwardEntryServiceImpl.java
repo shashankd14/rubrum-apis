@@ -266,7 +266,7 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 	private static final Map<String, String> LOCATIONWISE_SORT_COLUMNS = new HashMap<>();
 	/** Same for the ENDUSER login view (fewer columns available). */
 	private static final Map<String, String> ENDUSER_SORT_COLUMNS = new HashMap<>();
-	/** Inward list (POST /inwardlist): coil number, customer batch id, thickness, width, net weight, end user. */
+	/** Inward list (POST /inwardlist): coil number, customer batch id, thickness, width, net weight, end user, created on. */
 	private static final Map<String, String> INWARDLIST_SORT_COLUMNS = new HashMap<>();
 	static {
 		for (Map<String, String> m : java.util.Arrays.asList(LOCATIONWISE_SORT_COLUMNS, ENDUSER_SORT_COLUMNS)) {
@@ -305,6 +305,8 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 		INWARDLIST_SORT_COLUMNS.put("endusertagsentity", "endusername");
 		INWARDLIST_SORT_COLUMNS.put("endusertagsentity.tagname", "endusername");
 		INWARDLIST_SORT_COLUMNS.put("inwardentryid", "inwardentryid");
+		INWARDLIST_SORT_COLUMNS.put("createdon", "createdon");
+		INWARDLIST_SORT_COLUMNS.put("created_on", "createdon");
 	}
 
 	/** Pageable with a whitelisted sort column (ASC/DESC or ascend/descend); default / tie-breaker: latest inward first. */

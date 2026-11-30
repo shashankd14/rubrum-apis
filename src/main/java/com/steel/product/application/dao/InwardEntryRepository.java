@@ -209,7 +209,8 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	/*
 	 * Party wise register / inward list page (partywiselist, inwardlist): page of inward ids + sortable columns. Columns:
 	 * 0 inwardentryid, 1 coilnumber, 2 customerbatchid, 3 statusname, 4 fthickness, 5 fwidth, 6 flength,
-	 * 7 in_stock_weight, 8 matdesc, 9 noofpieces, 10 netweight (fquantity), 11 endusername (inward's end user tag).
+	 * 7 in_stock_weight, 8 matdesc, 9 noofpieces, 10 netweight (fquantity), 11 endusername (inward's end user tag),
+	 * 12 createdon.
 	 * Derived table aliased "inw" = first inner alias (see note on findAllEndUserTagWiseData).
 	 */
 	String PARTYWISE_FROM = " from product_tblinwardentry inw"
@@ -234,9 +235,10 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " and (case when :batchNoFilter is not null and LENGTH(:batchNoFilter) > 0 then inw.coilnumber = :batchNoFilter else 1=1 end) ";
 
 	@Query(value = "select inwardentryid, coilnumber, customerbatchid, statusname, fthickness, fwidth, flength, in_stock_weight, matdesc, noofpieces,"
-			+ " netweight, endusername from ("
+			+ " netweight, endusername, createdon from ("
 			+ " select inw.inwardentryid, inw.coilnumber, inw.customerbatchid, stts.statusname, inw.fthickness, inw.fwidth, inw.flength,"
-			+ " inw.in_stock_weight, mat.vdescription as matdesc, inw.noofpieces, inw.fquantity as netweight, eut.tag_name as endusername"
+			+ " inw.in_stock_weight, mat.vdescription as matdesc, inw.noofpieces, inw.fquantity as netweight, eut.tag_name as endusername,"
+			+ " inw.createdon"
 			+ PARTYWISE_FROM
 			+ " ) inw where 1=1 ",
 		countQuery = "select count(*) " + PARTYWISE_FROM,
