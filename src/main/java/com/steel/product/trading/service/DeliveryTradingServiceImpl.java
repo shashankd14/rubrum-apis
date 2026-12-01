@@ -12,6 +12,11 @@ import com.steel.product.trading.request.DcItemQuantity;
 import com.steel.product.trading.request.DeleteRequest;
 import com.steel.product.trading.request.DeliveryChalanRequest;
 import com.steel.product.trading.request.DeliveryOrderRequest;
+import com.steel.product.trading.request.DoAllocationLine;
+import com.steel.product.trading.entity.EQPChildEntity;
+import java.math.BigDecimal;
+import java.util.HashMap;
+import java.util.Map;
 import lombok.extern.log4j.Log4j2;
 
 import java.util.ArrayList;
@@ -45,6 +50,18 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 	@Autowired
 	EQPChildRepository childRepository;
 
+	@Autowired
+	DoAllocationService allocationService;
+
+	@Autowired
+	com.steel.product.trading.repository.DoAllocationRepository allocationRepository;
+
+	@Autowired
+	com.steel.product.trading.repository.CommercialTermMasterRepository termRepository;
+
+	@Autowired
+	com.steel.product.trading.repository.StockRegisterRepository stockRegister;
+
 	@Override
 	@Transactional
 	public ResponseEntity<Object> save(DeliveryOrderRequest request) {
@@ -70,6 +87,45 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 						? "A delivery challan exists for this order. Delete the challan before editing the delivery order."
 						: "Push the proforma to dispatch before creating a delivery order.";
 				return TradingErrors.body(HttpStatus.CONFLICT, reason, null);
+			}
+
+			// Stock allocation: a new DO must pick lots for every item; lots in several godowns split the
+			// proforma into one order (and one DO) per godown. An issued DO keeps its godown.
+			List<DoAllocationLine> lines = request.getAllocations();
+			boolean newOrder = pushedProforma;
+			List<EQPEntity> splitOrders = new ArrayList<>();
+			Map<Integer, List<DoAllocationLine>> linesByGodown = new HashMap<>();
+			boolean allocating = (lines != null && !lines.isEmpty()) || newOrder
+					|| !allocationService.forEnquiry(eqpEntity.getEnquiryId()).isEmpty();
+			if (allocating) {
+				String problem = checkAllocationItems(eqpEntity, lines);
+				if (problem == null) {
+					problem = allocationService.validate(lines, eqpEntity.getEnquiryId(), newOrder ? null : request.getFromLocationId());
+				}
+				if (problem != null) {
+					TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+					return TradingErrors.body(HttpStatus.BAD_REQUEST, problem, null);
+				}
+				List<Integer> godowns = allocationService.godowns(lines);
+				Integer primary = godowns.contains(request.getFromLocationId()) ? request.getFromLocationId() : godowns.get(0);
+				request.setFromLocationId(primary);
+				if (godowns.size() > 1) {
+					Map<Integer, BigDecimal> perChild = new HashMap<>();
+					for (DoAllocationLine line : lines) perChild.merge(line.getEnquiryChildId(), line.getQtyKg(), BigDecimal::add);
+					BigDecimal gstPercent = allocationService.gstRate(eqpEntity);
+					for (Integer godown : godowns) {
+						if (godown.equals(primary)) continue;
+						splitOrders.add(allocationService.splitOff(eqpEntity, godown, lines, perChild, request.getUserId()));
+					}
+					allocationService.keepShare(eqpEntity, primary, lines, perChild, request.getUserId());
+					allocationService.reprice(eqpEntity, gstPercent);
+				} else {
+					for (EQPChildEntity child : eqpEntity.getItemsList()) {
+						if (!Boolean.TRUE.equals(child.getIsDeleted())) child.setLocationId(primary);
+					}
+				}
+				eqpRepository.save(eqpEntity);
+				for (DoAllocationLine line : lines) linesByGodown.computeIfAbsent(line.getLocationId(), k -> new ArrayList<>()).add(line);
 			}
 
 			DOEntity dummydoEntity = new DOEntity();
@@ -108,12 +164,42 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 				eqpEntity.setdOStatus("DO");
 				eqpRepository.save(eqpEntity);
 			}
+			doEntity.setFromLocationId(request.getFromLocationId());
 			doRepository.save(doEntity);
 			List<Integer> ids = new ArrayList<>();
 			ids.add(eqpEntity.getEnquiryId());
 			eqpRepository.updateDOStatus(ids, request.getUserId());
 			childRepository.updateChildDOStatus(eqpEntity.getEnquiryId(), request.getUserId());
-			response = new ResponseEntity<>("{\"status\": \"success\", \"message\": \"" + message + " \"}", new HttpHeaders(), HttpStatus.OK);
+			if (allocating) {
+				allocationService.save(eqpEntity.getEnquiryId(), linesByGodown.getOrDefault(request.getFromLocationId(), new ArrayList<>()),
+						request.getUserId());
+			}
+			// One DO per extra godown, with the same transport details.
+			StringBuilder splitNos = new StringBuilder();
+			for (EQPEntity order : splitOrders) {
+				Integer godown = order.getItemsList().iterator().next().getLocationId();
+				DOEntity splitDo = new DOEntity();
+				BeanUtils.copyProperties(request, splitDo, "doId");
+				splitDo.setDoNo("DO-" + order.getEnquiryId());
+				splitDo.setFromLocationId(godown);
+				splitDo.setIsDeleted(false);
+				splitDo.setCreatedBy(request.getUserId());
+				splitDo.setCreatedOn(new Date());
+				splitDo.setEnquiryId(order);
+				doRepository.save(splitDo);
+				List<Integer> splitIds = new ArrayList<>();
+				splitIds.add(order.getEnquiryId());
+				eqpRepository.updateDOStatus(splitIds, request.getUserId());
+				childRepository.updateChildDOStatus(order.getEnquiryId(), request.getUserId());
+				allocationService.save(order.getEnquiryId(), linesByGodown.getOrDefault(godown, new ArrayList<>()), request.getUserId());
+				splitNos.append(splitNos.length() == 0 ? "" : ", ").append(splitDo.getDoNo());
+			}
+			if (splitNos.length() > 0) {
+				message = "Delivery order saved. Stock comes from " + (splitOrders.size() + 1)
+						+ " godowns, so a separate DO was created for each: " + splitNos + ".";
+			}
+			response = new ResponseEntity<>("{\"status\": \"success\", \"message\": \"" + message + " \", \"enquiryId\": "
+					+ eqpEntity.getEnquiryId() + "}", new HttpHeaders(), HttpStatus.OK);
 		} catch (Exception e) {
 			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
 			response = TradingErrors.failure("save the delivery order", e);
@@ -142,6 +228,7 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 			ResponseEntity<Object> invalid = invalidDispatchIds(deleteRequest, "DO", "delivery order");
 			if (invalid != null) return invalid;
 			doRepository.deleteDOMainData(deleteRequest.getIds(), deleteRequest.getUserId());
+			allocationService.release(deleteRequest.getIds());
 			eqpRepository.deleteDOMainData(deleteRequest.getIds(), deleteRequest.getUserId());
 			childRepository.deleteDOChildData(deleteRequest.getIds(), deleteRequest.getUserId());
 			return new ResponseEntity<>("{\"status\": \"success\", \"message\": \"Delivery order deleted. The proforma is back in Pending Proformas.\"}", new HttpHeaders(), HttpStatus.OK);
@@ -245,6 +332,195 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 			response = TradingErrors.failure("save the delivery challan", e);
 		}
 		return response;
+	}
+
+	/** Every allocation must point at a live item of the order, and every live item needs stock. */
+	private String checkAllocationItems(EQPEntity order, List<DoAllocationLine> lines) {
+		if (lines == null || lines.isEmpty()) return "Allocate stock from a godown for every item before generating the DO.";
+		Map<Integer, EQPChildEntity> live = new HashMap<>();
+		for (EQPChildEntity child : order.getItemsList()) {
+			if (!Boolean.TRUE.equals(child.getIsDeleted())) live.put(child.getEnquiryChildId(), child);
+		}
+		Map<Integer, BigDecimal> allocated = new HashMap<>();
+		for (DoAllocationLine line : lines) {
+			EQPChildEntity child = line == null ? null : live.get(line.getEnquiryChildId());
+			if (child == null) return "An allocated item is not on this order. Refresh and try again.";
+			line.setItemId(child.getItemId());
+			if (line.getQtyKg() != null) allocated.merge(child.getEnquiryChildId(), line.getQtyKg(), BigDecimal::add);
+		}
+		BigDecimal tolerance = tolerancePercent(order.getTerms() == null ? null : order.getTerms().getWeight());
+		for (EQPChildEntity child : live.values()) {
+			BigDecimal total = allocated.getOrDefault(child.getEnquiryChildId(), BigDecimal.ZERO);
+			if (total.signum() <= 0)
+				return "Allocate stock for every item (item " + child.getItemId() + " has none).";
+			BigDecimal ordered = DoAllocationService.weightKg(child);
+			if (ordered.signum() > 0) {
+				BigDecimal limit = ordered.multiply(BigDecimal.ONE.add(tolerance.movePointLeft(2)));
+				if (total.compareTo(limit.add(new BigDecimal("0.001"))) > 0)
+					return "Allocated " + total.stripTrailingZeros().toPlainString() + " KG for item " + child.getItemId()
+							+ " is more than ordered " + ordered.stripTrailingZeros().toPlainString() + " KG + "
+							+ tolerance.stripTrailingZeros().toPlainString() + "%.";
+			}
+		}
+		return null;
+	}
+
+	/** Tolerance % from the order's weight restriction text (e.g. "±0.5%"); 1% when none is written. */
+	static BigDecimal tolerancePercent(String weightTerm) {
+		java.util.regex.Matcher match = java.util.regex.Pattern.compile("(\\d+(?:\\.\\d+)?)\\s*%").matcher(weightTerm == null ? "" : weightTerm);
+		return match.find() ? new BigDecimal(match.group(1)) : BigDecimal.ONE;
+	}
+
+	/**
+	 * Delivery order straight from stock: creates the order (items at the given selling rate, priced with
+	 * the tax type) and then its DO through the normal DO save, so approval, DC and stock follow as usual.
+	 */
+	@Override
+	@Transactional
+	public ResponseEntity<Object> directSave(com.steel.product.trading.request.DirectDoRequest request) {
+		try {
+			if (!allocationRepository.customerExists(request.getBillToCustomerId()))
+				return TradingErrors.body(HttpStatus.BAD_REQUEST, "Select the bill-to customer.", null);
+			if (request.getFromLocationId() == null || !stockRegister.locationExists(request.getFromLocationId()))
+				return TradingErrors.body(HttpStatus.BAD_REQUEST, "Select the dispatch godown.", null);
+			if (request.getItems() == null || request.getItems().isEmpty())
+				return TradingErrors.body(HttpStatus.BAD_REQUEST, "Add at least one item from stock.", null);
+			if (request.getDeliveryDate() == null)
+				return TradingErrors.body(HttpStatus.BAD_REQUEST, "Enter the delivery date.", null);
+
+			List<DoAllocationLine> lines = new ArrayList<>();
+			for (com.steel.product.trading.request.DirectDoRequest.Line item : request.getItems()) {
+				if (item == null || item.getItemId() == null)
+					return TradingErrors.body(HttpStatus.BAD_REQUEST, "Pick an item for every line.", null);
+				if (item.getRate() == null || item.getRate().signum() <= 0)
+					return TradingErrors.body(HttpStatus.BAD_REQUEST, "Enter a rate per KG greater than 0 for every item.", null);
+				DoAllocationLine line = new DoAllocationLine();
+				line.setItemId(item.getItemId());
+				line.setStockId(item.getStockId());
+				line.setQtyKg(item.getQtyKg());
+				line.setPieces(item.getPieces());
+				lines.add(line);
+			}
+			String problem = allocationService.validate(lines, null, request.getFromLocationId());
+			if (problem != null) return TradingErrors.body(HttpStatus.BAD_REQUEST, problem, null);
+
+			com.steel.product.trading.entity.CommercialTermMasterEntity tax = taxTerm(request);
+			if (tax == null)
+				return TradingErrors.body(HttpStatus.BAD_REQUEST, "Select the tax type (add an active TAX_TYPE term with a rate).", null);
+
+			Date now = new Date();
+			Integer userId = request.getUserId();
+			EQPEntity order = new EQPEntity();
+			order.setEnqCustomerId(request.getBillToCustomerId());
+			order.setQuoteCustomerId(request.getBillToCustomerId());
+			order.setEnqEnquiryFrom("DIRECT DO");
+			order.setQuoteEnquiryFrom("DIRECT DO");
+			order.setEnqEnquiryDate(now);
+			order.setQuoteEnquiryDate(now);
+			order.setEnqValue(BigDecimal.ZERO);
+			order.setEnqStatus("ENQUIRY");
+			order.setQuoteStatus("QUOTE");
+			order.setProformaStatus("PENDING_DO");
+			order.setCurrentStatus("PROFORMA");
+			order.setIsDeleted(false);
+			order.setCreatedBy(userId);
+			order.setCreatedOn(now);
+			order.setProformaCreatedBy(userId);
+			order.setProformaCreatedOn(now);
+			String deliveryDate = new java.text.SimpleDateFormat("yyyy-MM-dd").format(request.getDeliveryDate());
+			List<EQPChildEntity> children = new ArrayList<>();
+			for (int index = 0; index < lines.size(); index++) {
+				DoAllocationLine line = lines.get(index);
+				com.steel.product.trading.request.DirectDoRequest.Line item = request.getItems().get(index);
+				Map<String, String> material = allocationRepository.material(line.getItemId());
+				EQPChildEntity child = new EQPChildEntity();
+				child.setItemId(line.getItemId());
+				child.setItemSpecs(material.get("grade") == null ? "" : "Grade: " + material.get("grade"));
+				child.setMake(material.get("make") == null ? "" : material.get("make"));
+				child.setAltMake("");
+				child.setQty1(line.getQtyKg());
+				child.setUnit1("KG");
+				if (line.getPieces() != null) {
+					child.setQty2(BigDecimal.valueOf(line.getPieces()));
+					child.setUnit2("PC");
+				}
+				child.setRate(item.getRate());
+				child.setChargeableUnit("KG");
+				child.setAmount(line.getQtyKg().multiply(item.getRate()).setScale(2, java.math.RoundingMode.HALF_UP));
+				child.setLocationId(request.getFromLocationId());
+				child.setEstimateDeliveryDate(deliveryDate);
+				child.setRemarks(item.getRemarks() == null ? "" : item.getRemarks().trim());
+				child.setStatus("PROFORMA");
+				child.setIsDeleted(false);
+				child.setCreatedBy(userId);
+				child.setCreatedOn(now);
+				child.setProformaCreatedBy(userId);
+				child.setProformaCreatedOn(now);
+				order.addItem(child);
+				children.add(child);
+			}
+			com.steel.product.trading.entity.EQPTermsEntity terms = new com.steel.product.trading.entity.EQPTermsEntity();
+			BigDecimal loading = request.getLoadingCharges() == null ? BigDecimal.ZERO : request.getLoadingCharges().max(BigDecimal.ZERO);
+			BigDecimal transport = request.getTransportCharges() == null ? BigDecimal.ZERO : request.getTransportCharges().max(BigDecimal.ZERO);
+			terms.setPaymentMethod("");
+			terms.setWeight("");
+			terms.setLoading(loading.signum() > 0 ? "YES" : "NO");
+			terms.setTransportMethod(transport.signum() > 0 ? "YES" : "NO");
+			terms.setOtherChargesMethod("");
+			terms.setTaxMethod(tax.getTermName());
+			terms.setValidity("");
+			terms.setRemarks(request.getRemarks() == null ? "" : request.getRemarks().trim());
+			terms.setLoadinge200PerTon(loading);
+			terms.setLoadingQty(BigDecimal.ZERO);
+			terms.setLoadingRate(BigDecimal.ZERO);
+			terms.setTransportCharges(transport);
+			terms.setTransportQty(BigDecimal.ZERO);
+			terms.setTransportRate(BigDecimal.ZERO);
+			terms.setOtherCharges(BigDecimal.ZERO);
+			terms.setStatus("PROFORMA");
+			terms.setIsDeleted(false);
+			terms.setProformaCreatedBy(userId);
+			terms.setProformaCreatedOn(now);
+			terms.setEnquiryId(order);
+			order.setTerms(terms);
+			allocationService.reprice(order, tax.getTaxRate() == null ? BigDecimal.ZERO : tax.getTaxRate());
+			order.setEnqQty(order.getQuoteQty());
+			EQPEntity saved = eqpRepository.save(order);
+			for (int index = 0; index < lines.size(); index++) lines.get(index).setEnquiryChildId(children.get(index).getEnquiryChildId());
+
+			DeliveryOrderRequest delivery = new DeliveryOrderRequest();
+			BeanUtils.copyProperties(request, delivery, "allocations", "doId");
+			delivery.setEnquiryId(saved.getEnquiryId());
+			if (delivery.getDoNo() == null || delivery.getDoNo().trim().isEmpty()) delivery.setDoNo("DO-" + saved.getEnquiryId());
+			if (delivery.getDoDate() == null) delivery.setDoDate(now);
+			delivery.setAllocations(lines);
+			ResponseEntity<Object> result = save(delivery);
+			if (!result.getStatusCode().is2xxSuccessful()) {
+				TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+				return result;
+			}
+			return new ResponseEntity<>("{\"status\": \"success\", \"message\": \"Delivery order " + delivery.getDoNo()
+					+ " created from stock.\", \"enquiryId\": " + saved.getEnquiryId() + "}", new HttpHeaders(), HttpStatus.OK);
+		} catch (Exception e) {
+			TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+			return TradingErrors.failure("create the delivery order", e);
+		}
+	}
+
+	/** The chosen tax type, else the active one whose scope matches the godown and customer states. */
+	private com.steel.product.trading.entity.CommercialTermMasterEntity taxTerm(com.steel.product.trading.request.DirectDoRequest request) {
+		if (request.getTaxTermId() != null) {
+			return termRepository.findById(request.getTaxTermId())
+					.filter(t -> "TAX_TYPE".equals(t.getTermType()) && !Boolean.TRUE.equals(t.getIsDeleted())).orElse(null);
+		}
+		String from = allocationRepository.locationState(request.getFromLocationId());
+		String to = allocationRepository.customerState(request.getBillToCustomerId());
+		if (from == null || to == null) return null;
+		String scope = from.equals(to) ? "INTRA_STATE" : "INTER_STATE";
+		return termRepository.findAll().stream()
+				.filter(t -> "TAX_TYPE".equals(t.getTermType()) && !Boolean.TRUE.equals(t.getIsDeleted()) && scope.equals(t.getTaxScope()))
+				.sorted(java.util.Comparator.comparing(t -> t.getSortOrder() == null ? Integer.MAX_VALUE : t.getSortOrder()))
+				.findFirst().orElse(null);
 	}
 
 }

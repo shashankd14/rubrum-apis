@@ -39,7 +39,8 @@ public class StockRegisterRepository {
 
     // Out = stock corrections on this lot; balance = In − Out. Dispatch has no receipt/heat link, so
     // allocation_pending only marks lots whose material was dispatched (adjustment stays blocked for them).
-    private static final String REGISTER = "SELECT r.*, " +
+    // Shared with DoAllocationRepository (lot-wise stock for DO allocation).
+    static final String REGISTER = "SELECT r.*, " +
         "r.incoming + COALESCE(a.added, 0) total_incoming, COALESCE(a.deducted, 0) outgoing, " +
         "r.incoming + COALESCE(a.added, 0) - COALESCE(a.deducted, 0) balance, CASE WHEN EXISTS (" +
         "SELECT 1 FROM trading_eqp_items e JOIN trading_eqp q ON q.enquiry_id = e.enquiryid " +

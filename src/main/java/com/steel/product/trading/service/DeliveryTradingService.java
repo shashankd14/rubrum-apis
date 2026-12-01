@@ -16,4 +16,6 @@ public interface DeliveryTradingService {
 
 
 	ResponseEntity<Object> dcDelete(DeleteRequest deleteRequest);
+
+	ResponseEntity<Object> directSave(com.steel.product.trading.request.DirectDoRequest request);
 }

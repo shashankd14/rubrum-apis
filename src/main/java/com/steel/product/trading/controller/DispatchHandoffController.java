@@ -19,11 +19,14 @@ public class DispatchHandoffController {
     private final DispatchHandoffService handoff;
     private final DORepository orders;
     private final DCRepository challans;
+    private final com.steel.product.trading.service.DoAllocationService allocationService;
 
-    public DispatchHandoffController(DispatchHandoffService handoff, DORepository orders, DCRepository challans) {
+    public DispatchHandoffController(DispatchHandoffService handoff, DORepository orders, DCRepository challans,
+            com.steel.product.trading.service.DoAllocationService allocationService) {
         this.handoff = handoff;
         this.orders = orders;
         this.challans = challans;
+        this.allocationService = allocationService;
     }
 
     @PostMapping("/proforma/push-to-dispatch")
@@ -47,6 +50,7 @@ public class DispatchHandoffController {
             dto.setEnquiryId(request.getEnquiryId());
             result.put("deliveryOrder", dto);
         });
+        result.put("allocations", allocationService.forEnquiry(request.getEnquiryId()));
         challans.findAllEnqIds(request.getEnquiryId()).stream().filter(d -> !Boolean.TRUE.equals(d.getIsDeleted())).findFirst().ifPresent(entity -> {
             DeliveryChalanRequest dto = new DeliveryChalanRequest();
             BeanUtils.copyProperties(entity, dto, "enquiryId");
