@@ -96,6 +96,8 @@ public class InwardEntryResponseDto {
 
     private Float availableLength;
 
+    private Float standardLength;
+
 	private Float scrapWeight;
 
 	private long ageing;
@@ -430,6 +432,14 @@ public class InwardEntryResponseDto {
 
     public void setAvailableLength(Float availableLength) {
         this.availableLength = availableLength;
+    }
+
+    public Float getStandardLength() {
+        return standardLength;
+    }
+
+    public void setStandardLength(Float standardLength) {
+        this.standardLength = standardLength;
     }
 
 	public Float getScrapWeight() {

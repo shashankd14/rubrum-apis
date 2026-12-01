@@ -46,6 +46,8 @@ public class InwardDto {
 	private float thickness;
 
 	private float length;
+
+	private Float standardLength;
 	
 	private float grossWeight;
 
@@ -182,6 +184,14 @@ public class InwardDto {
 
 	public void setLength(float length) {
 		this.length = length;
+	}
+
+	public Float getStandardLength() {
+		return this.standardLength;
+	}
+
+	public void setStandardLength(Float standardLength) {
+		this.standardLength = standardLength;
 	}
 
 	public int getStatusId() {

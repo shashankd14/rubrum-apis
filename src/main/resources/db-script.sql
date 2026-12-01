@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS `product_part_details`
 
 ALTER TABLE aspen.product_tblinwardentry ADD COLUMN `available_length` FLOAT;
 
+ALTER TABLE aspen.product_tblinwardentry ADD COLUMN `standard_length` FLOAT NULL AFTER `available_length`;
+
 
 
 
@@ -325,3 +327,22 @@ CREATE TABLE IF NOT EXISTS jsw_fg_file_data (
 
 -- coil number of the FG row that created / last updated the MM_ID (/material/importfgdata)
 ALTER TABLE jsw_material_master ADD COLUMN coil_number VARCHAR(50);
+
+-- audit of packets removed by /delivery/deleteDC
+CREATE TABLE IF NOT EXISTS product_delivery_delete_audit (
+	audit_id              INT NOT NULL AUTO_INCREMENT,
+	delivery_id           INT,
+	instruction_id        INT,
+	inward_id             INT,
+	coil_number           VARCHAR(100),
+	actual_weight         FLOAT,
+	fpresent_before       FLOAT,
+	fpresent_after        FLOAT,
+	instock_weight_before FLOAT,
+	instock_weight_after  FLOAT,
+	deleted_by            INT,
+	deleted_on            DATETIME,
+	PRIMARY KEY (audit_id),
+	KEY idx_dda_delivery_id (delivery_id),
+	KEY idx_dda_inward_id (inward_id)
+);

@@ -23,6 +23,13 @@ import static org.hibernate.jpa.QueryHints.HINT_PASS_DISTINCT_THROUGH;
 @Repository
 public interface InwardEntryRepository extends JpaRepository<InwardEntry, Integer> {
 
+    /** Adds the given weight back to the inward's fpresent and inStockWeight (used by /delivery/deleteDC). */
+    @Modifying
+    @Transactional
+    @Query("update InwardEntry inw set inw.fpresent = coalesce(inw.fpresent, 0) + :weight, "
+            + " inw.inStockWeight = coalesce(inw.inStockWeight, 0) + :weight where inw.inwardEntryId = :inwardId")
+    int addBackDeliveredWeight(@Param("inwardId") Integer inwardId, @Param("weight") Float weight);
+
     @Query(nativeQuery = true, value = "select * from product_tblinwardentry where nPartyId= :partyId order by dReceivedDate ")
     List<InwardEntry> getInwardEntriesByPartyId(@Param("partyId") Integer paramInteger);
 

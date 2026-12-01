@@ -53,6 +53,14 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 	@Query("update DeliveryDetails set pdfS3Url=:url where deliveryId= :deliveryId ")
 	public void updateS3DCPDF(@Param("deliveryId") Integer deliveryId, @Param("url") String url);
 
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("delete from Instruction ins where ins.deliveryDetails.deliveryId = :deliveryId")
+	public int deleteInstructionsByDeliveryId(@Param("deliveryId") Integer deliveryId);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("delete from DeliveryDetails dd where dd.deliveryId = :deliveryId")
+	public int deleteDeliveryByDeliveryId(@Param("deliveryId") Integer deliveryId);
+
     @Query("select distinct dd.deliveryId, ins.inwardId.coilNumber from DeliveryDetails dd join dd.instructions ins join ins.inwardId inw "
     		+ " where dd.isDeleted is false and ins.deliveryDetails is not null and dd.tallyStatus='PENDING' "
     		+ " order by dd.deliveryId desc ")

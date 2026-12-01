@@ -28,6 +28,8 @@ public interface DeliveryDetailsService {
 
     public void deleteById(Integer id);
 
+    public void deleteDC(Integer deliveryId);
+
     public List<DeliveryPacketsDto> deliveryList();
 
     public List<Instruction> findInstructionsByDeliveryId(Integer deliveryId);

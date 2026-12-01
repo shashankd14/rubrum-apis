@@ -5,6 +5,7 @@ import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -24,7 +25,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
+import com.steel.product.application.dao.DeliveryDeleteAuditRepository;
 import com.steel.product.application.dao.DeliveryDetailsRepository;
+import com.steel.product.application.dao.InwardEntryRepository;
 import com.steel.product.application.dto.TallyBillingInvoiceListDTO;
 import com.steel.product.application.dto.delivery.DeliveryDto;
 import com.steel.product.application.dto.delivery.DeliveryItemDetails;
@@ -38,6 +41,7 @@ import com.steel.product.application.dto.materialGradeDto.MaterialGradeDto;
 import com.steel.product.application.dto.pricemaster.PriceCalculateDTO;
 import com.steel.product.application.dto.pricemaster.PriceCalculateResponseDTO;
 import com.steel.product.application.entity.AdminUserEntity;
+import com.steel.product.application.entity.DeliveryDeleteAudit;
 import com.steel.product.application.entity.DeliveryDetails;
 import com.steel.product.application.entity.Instruction;
 import com.steel.product.application.entity.InwardEntry;
@@ -65,6 +69,12 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
     
 	@Autowired
 	private SalesOrderJswService salesOrderJswService;
+
+	@Autowired
+	private DeliveryDeleteAuditRepository deliveryDeleteAuditRepo;
+
+	@Autowired
+	private InwardEntryRepository inwardEntryRepo;
 
 	private CommonUtil commonUtil;
 
@@ -329,6 +339,80 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
         //deliveryDetailsRepo.deleteById(deliveryId);
         deliveryDetails.setDeleted(true);
         deliveryDetailsRepo.save(deliveryDetails);
+    }
+
+    /**
+     * Hard-deletes a delivery (DC):
+     * 1. fetches the delivered packets (instructions) for the deliveryId,
+     * 2. adds each packet's actual weight back to its inward's fpresent and inStockWeight,
+     * 3. deletes the packets from the instruction table and the delivery row.
+     */
+    @Override
+    @Transactional
+    public void deleteDC(Integer deliveryId) {
+        LOGGER.info("inside deleteDC for delivery id " + deliveryId);
+        List<Instruction> instructions = this.findInstructionsByDeliveryId(deliveryId);
+        if (instructions == null || instructions.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No packets found for delivery id " + deliveryId);
+        }
+
+        Integer userId = null;
+        try {
+            userId = commonUtil.getUserId();
+        } catch (Exception e) {
+            LOGGER.warn("deleteDC: unable to resolve user id for audit - " + e.getMessage());
+        }
+        Date deletedOn = new Date();
+        List<DeliveryDeleteAudit> audits = new ArrayList<>();
+
+        // running fpresent / inStockWeight per inward, so audit before/after is correct when
+        // several packets of the same inward are in this DC (the entity itself is not modified)
+        Map<Integer, Float> runningFpresent = new HashMap<>();
+        Map<Integer, Float> runningInStock = new HashMap<>();
+        for (Instruction ins : instructions) {
+            InwardEntry inwardEntry = ins.getInwardId();
+            if (inwardEntry == null && ins.getParentInstruction() != null) {
+                inwardEntry = ins.getParentInstruction().getInwardId();
+            }
+            if (inwardEntry == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No inward found for instruction id " + ins.getInstructionId());
+            }
+            float actualWeight = ins.getActualWeight() != null ? ins.getActualWeight() : 0f;
+            Integer inwardId = inwardEntry.getInwardEntryId();
+            float fPresent = runningFpresent.containsKey(inwardId) ? runningFpresent.get(inwardId)
+                    : (inwardEntry.getFpresent() != null ? inwardEntry.getFpresent() : 0f);
+            float inStockWeight = runningInStock.containsKey(inwardId) ? runningInStock.get(inwardId)
+                    : (inwardEntry.getInStockWeight() != null ? inwardEntry.getInStockWeight() : 0f);
+
+            int updated = inwardEntryRepo.addBackDeliveredWeight(inwardId, actualWeight);
+            if (updated != 1) {
+                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to update inward id " + inwardId);
+            }
+            runningFpresent.put(inwardId, fPresent + actualWeight);
+            runningInStock.put(inwardId, inStockWeight + actualWeight);
+            LOGGER.info("deleteDC: instruction " + ins.getInstructionId() + " actual weight " + actualWeight
+                    + ", inward " + inwardId + " fpresent " + fPresent + " -> " + (fPresent + actualWeight)
+                    + ", inStockWeight " + inStockWeight + " -> " + (inStockWeight + actualWeight));
+
+            DeliveryDeleteAudit audit = new DeliveryDeleteAudit();
+            audit.setDeliveryId(deliveryId);
+            audit.setInstructionId(ins.getInstructionId());
+            audit.setInwardId(inwardEntry.getInwardEntryId());
+            audit.setCoilNumber(inwardEntry.getCoilNumber());
+            audit.setActualWeight(actualWeight);
+            audit.setFpresentBefore(fPresent);
+            audit.setFpresentAfter(fPresent + actualWeight);
+            audit.setInStockWeightBefore(inStockWeight);
+            audit.setInStockWeightAfter(inStockWeight + actualWeight);
+            audit.setDeletedBy(userId);
+            audit.setDeletedOn(deletedOn);
+            audits.add(audit);
+        }
+        deliveryDeleteAuditRepo.saveAll(audits);
+
+        int deletedPackets = deliveryDetailsRepo.deleteInstructionsByDeliveryId(deliveryId);
+        int deletedDelivery = deliveryDetailsRepo.deleteDeliveryByDeliveryId(deliveryId);
+        LOGGER.info("deleteDC: deleted " + deletedPackets + " packets and " + deletedDelivery + " delivery row for delivery id " + deliveryId);
     }
 
     @Override

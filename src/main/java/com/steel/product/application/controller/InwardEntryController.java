@@ -155,6 +155,7 @@ public class InwardEntryController {
 			inwardEntry.setfThickness(inward.getThickness());
 			inwardEntry.setfLength(inward.getLength());
 			inwardEntry.setAvailableLength(inward.getLength());
+			inwardEntry.setStandardLength(inward.getStandardLength());
 			inwardEntry.setfQuantity(inward.getPresentWeight());
 			inwardEntry.setGrossWeight(inward.getGrossWeight());			
 			if("Sheet".equals(inward.getInwardType())) {
@@ -258,6 +259,7 @@ public class InwardEntryController {
 			inwardEntry.setfWidth(inward.getWidth());
 			inwardEntry.setfThickness(inward.getThickness());
 			inwardEntry.setfLength(inward.getLength());
+			inwardEntry.setStandardLength(inward.getStandardLength());
 			inwardEntry.setfQuantity(inward.getPresentWeight());
 			inwardEntry.setGrossWeight(inward.getGrossWeight());
 			inwardEntry.setStatus(this.statusService.getStatusById(inward.getStatusId()));

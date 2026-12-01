@@ -332,6 +332,7 @@ public class DeliveryDetailsController {
 				// New stock arriving = fully available stock
 				newInwardEntry.setInStockWeight(weight);
 				newInwardEntry.setAvailableLength(length);
+				newInwardEntry.setStandardLength(sourceInwardEntry.getStandardLength());
 				newInwardEntry.setValueOfGoods(sourceInwardEntry.getValueOfGoods());
 				newInwardEntry.setTdcNo(sourceInwardEntry.getTdcNo());
 				newInwardEntry.setTestCertificateNumber(sourceInwardEntry.getTestCertificateNumber());
@@ -372,6 +373,22 @@ public class DeliveryDetailsController {
         }
     }
     
+    @PostMapping("/deleteDC")
+	public ResponseEntity<Object> deleteDC(@RequestBody DeliveryDto deliveryDto) {
+		try {
+			if (deliveryDto == null || deliveryDto.getDeliveryId() == null || deliveryDto.getDeliveryId() <= 0) {
+				return new ResponseEntity<>("Please provide a valid deliveryId", HttpStatus.BAD_REQUEST);
+			}
+			deliveryDetailsService.deleteDC(deliveryDto.getDeliveryId());
+			return new ResponseEntity<>("DC " + deliveryDto.getDeliveryId() + " deleted successfully!", HttpStatus.OK);
+		} catch (org.springframework.web.server.ResponseStatusException e) {
+			return new ResponseEntity<>(e.getReason(), e.getStatus());
+		} catch (Exception e) {
+			log.error("Error while deleting DC {} ", e.getMessage());
+			return new ResponseEntity<>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
+		}
+	}
+
     @DeleteMapping("/deleteById/{deliveryId}")
 	public ResponseEntity<Object> deleteById(@PathVariable("deliveryId") Integer id) {
 		try {

@@ -183,6 +183,9 @@ public class InwardEntry {
 	@Column(name = "available_length")
 	private Float availableLength;
 
+	@Column(name = "standard_length")
+	private Float standardLength;
+
     @Column(name = "pdf_s3_url")
     private String pdfS3Url;
 
@@ -592,6 +595,14 @@ public class InwardEntry {
 		this.availableLength = availableLength;
 	}
 
+	public Float getStandardLength() {
+		return standardLength;
+	}
+
+	public void setStandardLength(Float standardLength) {
+		this.standardLength = standardLength;
+	}
+
 	public Float getScrapWeight() {
 		return scrapWeight;
 	}
@@ -872,6 +883,7 @@ public class InwardEntry {
 		inwardEntryResponseDto.setDeleted(inwardEntry.getDeleted());
 		inwardEntryResponseDto.setfLength(inwardEntry.getfLength());
 		inwardEntryResponseDto.setAvailableLength(inwardEntry.getAvailableLength());
+		inwardEntryResponseDto.setStandardLength(inwardEntry.getStandardLength());
 		inwardEntryResponseDto.setCustomerInvoiceNo(inwardEntry.getCustomerInvoiceNo());
 		inwardEntryResponseDto.setParentCoilNumber(inwardEntry.getParentCoilNumber());
 		inwardEntryResponseDto.setScrapWeight( inwardEntry.getScrapWeight() );
@@ -944,6 +956,7 @@ public class InwardEntry {
 		inwardEntryResponseDto.setDeleted(inwardEntry.getDeleted());
 		inwardEntryResponseDto.setfLength(inwardEntry.getfLength());
 		inwardEntryResponseDto.setAvailableLength(inwardEntry.getAvailableLength());
+		inwardEntryResponseDto.setStandardLength(inwardEntry.getStandardLength());
 		inwardEntryResponseDto.setCustomerInvoiceNo(inwardEntry.getCustomerInvoiceNo());
 		inwardEntryResponseDto.setParentCoilNumber(inwardEntry.getParentCoilNumber());
 		inwardEntryResponseDto.setScrapWeight( inwardEntry.getScrapWeight() );
@@ -1017,6 +1030,7 @@ public class InwardEntry {
 		inwardEntryResponseDto.setDeleted(inwardEntry.getDeleted());
 		inwardEntryResponseDto.setfLength(inwardEntry.getfLength());
 		inwardEntryResponseDto.setAvailableLength(inwardEntry.getAvailableLength());
+		inwardEntryResponseDto.setStandardLength(inwardEntry.getStandardLength());
 		inwardEntryResponseDto.setCustomerInvoiceNo(inwardEntry.getCustomerInvoiceNo());
 		inwardEntryResponseDto.setParentCoilNumber(inwardEntry.getParentCoilNumber());
 		inwardEntryResponseDto.setScrapWeight(inwardEntry.getScrapWeight());
@@ -1063,6 +1077,7 @@ public class InwardEntry {
 	    copy.setIsDeleted(this.getIsDeleted());
 	    copy.setInStockWeight(this.getInStockWeight());
 	    copy.setAvailableLength(this.getAvailableLength());
+	    copy.setStandardLength(this.getStandardLength());
 	    copy.setPdfS3Url(this.getPdfS3Url());
 	    copy.setAllocatedSoqty(this.getAllocatedSoqty());
 	    copy.setLabelpdfS3Url(this.getLabelpdfS3Url());
@@ -1123,6 +1138,7 @@ public class InwardEntry {
 		inwardEntryResponseDto.setDeleted(inwardEntry.getDeleted());
 		inwardEntryResponseDto.setfLength(inwardEntry.getfLength());
 		inwardEntryResponseDto.setAvailableLength(inwardEntry.getAvailableLength());
+		inwardEntryResponseDto.setStandardLength(inwardEntry.getStandardLength());
 		inwardEntryResponseDto.setCustomerInvoiceNo(inwardEntry.getCustomerInvoiceNo());
 		inwardEntryResponseDto.setParentCoilNumber(inwardEntry.getParentCoilNumber());
 		inwardEntryResponseDto.setScrapWeight( inwardEntry.getScrapWeight() );
