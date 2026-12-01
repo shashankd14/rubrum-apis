@@ -272,7 +272,8 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	 * 16 noofpieces, 17 customerinvoiceno, 18 dreceiveddate, 19 createdon, 20 createdby,
 	 * 21 instructionid, 22 plannedlength, 23 plannedwidth, 24 plannedweight, 25 plannednoofpieces, 26 actuallength,
 	 * 27 actualwidth, 28 actualweight, 29 actualnoofpieces, 30 instructiondate, 31 packet status, 32 processname,
-	 * 33 classification_name, 34 enduser tag_name (packet), 35 remarks, 36 inward end user tag name
+	 * 33 classification_name, 34 enduser tag_name (packet), 35 remarks, 36 inward end user tag name,
+	 * 37 inward_type
 	 */
 	@Query(value = "select parent.inwardentryid, parent.coilnumber, parent.customerbatchid,"
 			+ " DATEDIFF(curdate(), date_format(parent.dreceiveddate, '%Y-%m-%d')) as coilage,"
@@ -282,7 +283,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " child.instructionid, child.plannedlength, child.plannedwidth, child.plannedweight, child.plannednoofpieces,"
 			+ " child.actuallength, child.actualwidth, child.actualweight, child.actualnoofpieces, child.instructiondate,"
 			+ " pktstts.statusname as packetstatus, proc.processname, cls.classification_name, tag.tag_name, child.remarks,"
-			+ " inwtag.tag_name as inward_enduser"
+			+ " inwtag.tag_name as inward_enduser, parent.inward_type"
 			+ " from product_tblinwardentry parent"
 			+ " left join product_enduser_tags inwtag on inwtag.tag_id = parent.enduser_tag_id"
 			+ " join product_tblpartydetails party on party.npartyid = parent.npartyid"

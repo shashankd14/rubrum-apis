@@ -67,5 +67,8 @@ public class PartyWiseListResponseDTO {
 	/** End user tag of the inward. */
 	private String endUserTagName;
 
+	/** Inward type (Coil / Sheet). */
+	private String inwardType;
+
 	private List<WIPChildListResponseDTO> instruction;
 }

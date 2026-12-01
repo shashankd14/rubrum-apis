@@ -417,6 +417,7 @@ public class InwardEntryController {
 					parent.setCreatedByName(parent.getCreatedBy() != null ? userMap.get(parent.getCreatedBy()) : null);
 					parent.setNetWeight(parent.getFQuantity());
 					parent.setEndUserTagName(toStr(r[36]));
+					parent.setInwardType(toStr(r[37]));
 					parent.setInstruction(new ArrayList<>());
 					inwardMap.put(inwardId, parent);
 				}
