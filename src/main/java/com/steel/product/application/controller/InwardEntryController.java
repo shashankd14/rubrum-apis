@@ -12,6 +12,8 @@ import com.steel.product.application.entity.InwardEntry;
 import com.steel.product.application.oauth.service.UserInfoService;
 import com.steel.product.application.service.*;
 import com.steel.product.application.util.CommonUtil;
+import com.steel.product.jswone.entity.MaterialMasterJswEntity;
+import com.steel.product.jswone.repository.MaterialMasterJswRepository;
 import com.steel.product.jswone.service.MaterialMasterJswService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -67,6 +69,9 @@ public class InwardEntryController {
 
 	private EndUserTagsService endUserTagsService;
 
+	@Autowired
+	private MaterialMasterJswRepository materialMasterJswRepository;
+
 	private Timestamp timestamp = new Timestamp(System.currentTimeMillis());
 
 	@Autowired
@@ -108,6 +113,16 @@ public class InwardEntryController {
 				log.error("Invalid INWARD ID ");
 				return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Please enter valid MMID\"}", new HttpHeaders(), HttpStatus.BAD_REQUEST);
 			}
+			String inwardType = inward.getInwardType();
+			if (inwardType == null || inwardType.trim().isEmpty()) {
+				MaterialMasterJswEntity materialMaster = materialMasterJswRepository.findFirstByMmId(inward.getMmId());
+				if (materialMaster == null) {
+					log.error("MMID not found in material master: " + inward.getMmId());
+					return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Please enter valid MMID\"}", new HttpHeaders(), HttpStatus.BAD_REQUEST);
+				}
+				inwardType = (materialMaster.getFormId() != null && materialMaster.getFormId() == 24) ? "TMT" : "Coil";
+				log.info("MMID " + inward.getMmId() + " formId = " + materialMaster.getFormId() + ", derived inwardType = " + inwardType);
+			}
 			inwardEntry.setInwardEntryId(0);
 			inwardEntry.setPurposeType(inward.getPurposeType());
 			try {
@@ -127,7 +142,7 @@ public class InwardEntryController {
 				inwardEntry.setEndUserTagsEntity(this.endUserTagsService.getEndUserTagsById(inward.getEndUserTagId()));
 			}
 			inwardEntry.setNoofpieces( inward.getNoofpieces());
-			inwardEntry.setInwardType(inward.getInwardType());
+			inwardEntry.setInwardType(inwardType);
 
 			inwardEntry.setCoilNumber(inward.getCoilNumber());
 			inwardEntry.setBatchNumber(inward.getBatchNumber());
@@ -149,8 +164,6 @@ public class InwardEntryController {
 			inwardEntry.setCustomerBatchId(inward.getCustomerBatchId());
 			inwardEntry.setPoId(inward.getPoId());
 			inwardEntry.setMmId(inward.getMmId());
-			//inwardEntry.setMaterial(this.matDescService.getMatById(inward.getMaterialId()));
-			//inwardEntry.setMaterialGrade(matGradeService.getById(inward.getMaterialGradeId()));
 			inwardEntry.setfWidth(inward.getWidth());
 			inwardEntry.setfThickness(inward.getThickness());
 			inwardEntry.setfLength(inward.getLength());
@@ -158,11 +171,7 @@ public class InwardEntryController {
 			inwardEntry.setStandardLength(inward.getStandardLength());
 			inwardEntry.setfQuantity(inward.getPresentWeight());
 			inwardEntry.setGrossWeight(inward.getGrossWeight());			
-			if("Sheet".equals(inward.getInwardType())) {
-				inwardEntry.setStatus(this.statusService.getStatusById(inward.getStatusId()));
-			} else {
-				inwardEntry.setStatus(this.statusService.getStatusById(1));
-			}
+			inwardEntry.setStatus(this.statusService.getStatusById(inward.getStatusId()));
 			inwardEntry.setvProcess(inward.getProcess());
 			inwardEntry.setTdcNo(inward.getTdcNo());
 			inwardEntry.setFpresent(inward.getPresentWeight());
