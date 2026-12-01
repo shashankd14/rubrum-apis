@@ -721,7 +721,7 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 			resp.setCustomerInvoiceNo(result[14] != null ? (String) result[14] : "");
 			resp.setCompanyName(result[15] != null ? (String) result[15] : "");
 			resp.setCompanyEmail(result[16] != null ? (String) result[16] : "");
-			resp.setInwardType(result[17] != null ? (String) result[17] : "RM");
+			resp.setInwardType(result[17] != null ? (String) result[17] : "Coil");
 
 			resp.setFthickness(decfor.format(fThickness));
 			resp.setFwidth(decfor.format(fWidth));
