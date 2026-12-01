@@ -218,7 +218,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
 			+ " left join product_status stts on stts.statusid = inw.vstatus"
 			+ " left join product_enduser_tags eut on eut.tag_id = inw.enduser_tag_id"
-			+ " where ifnull(inw.isdeleted, 0) = 0"
+			+ " where inw.vstatus in (1,2,3) and ifnull(inw.isdeleted, 0) = 0"
 			+ " and (:searchText = '' or inw.coilnumber like concat('%', :searchText, '%') or inw.customerbatchid like concat('%', :searchText, '%')"
 			+ " or inw.customerinvoiceno like concat('%', :searchText, '%') or party.partyname like concat('%', :searchText, '%')"
 			+ " or mat.vdescription like concat('%', :searchText, '%'))"
