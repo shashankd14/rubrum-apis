@@ -372,25 +372,26 @@ public interface SalesOrderJswRepository extends JpaRepository<SalesOrderJswEnti
 	Page<Object[]> listAllSOIDsConsolidatePlan(@Param("searchText") String searchText, @Param("soId") Integer soId, Pageable pageable);
 
 	SalesOrderJswEntity findBySoId(Integer soId);
-
-	@Query(value = "select distinct so.so_id,so.so_number,so.expected_delivery_date,'' custdetails, so.total_soqty,so.cp_status,"
-			+ " so_child.so_child_id,instruction_id,so_child.mm_id,inward_entry_id, so_child.soqty, alloca.allocated_soqty,"
-			+ " so_child.allocated_stts,so_child.item_so_status,mm.mm_description, alloca.so_allocation_id,alloca.allocated_soqty allocated_s, "
-			+ " (select coilnumber from product_tblinwardentry inw where inw.inwardentryid = alloca.inward_entry_id) coilno, "
-			+ " (select ifnull(actualweight, plannedweight ) from product_instruction ins where ins.instructionid = alloca.instruction_id) packetweight, "
-			+ " (SELECT subgrade_name FROM jsw_subgrade_master a where a.subgrade_id=mm.subgrade_id) as subgrade_name, " 
-			+ " (SELECT grade_name FROM jsw_grade_master grade where grade.grade_id=mm.grade_id) as  grade_name,"
-			+ " thickness, width, length, (SELECT partyname FROM product_tblpartydetails where npartyid= wm.party_id) partyname, "
-			+ " so.refno, so.branch_id, ware_house_name,"
-			+ " (select branch_name from jsw_branch_master brnch where brnch.branch_id = so.branch_id) brnchname "
-			+ " FROM jsw_sales_order so "
-			+ " left OUTER JOIN jsw_sales_order_child so_child ON so_child.so_id = so.so_id and so_child.is_deleted = 0  "
-			+ " left outer JOIN jsw_sales_order_allocation alloca ON so_child.so_child_id = alloca.so_child_id"
-			+ " LEFT OUTER JOIN jsw_material_master mm ON mm.mm_id = so_child.mm_id"
-			+ " left OUTER join jsw_warehouse_master wm on wm.ware_house_id = so_child.wearhouse_id "
-			+ " where so.is_deleted = 0 and alloca.inward_entry_id = :inwardEntryId order by so.so_id desc", nativeQuery = true)
+	@Query(value = "select distinct so.so_id, so.so_number, so.expected_delivery_date, '' custdetails, so.total_soqty, so.cp_status,"
+	        + " so_child.so_child_id, alloca.instruction_id, so_child.mm_id, alloca.inward_entry_id, so_child.soqty, alloca.allocated_soqty,"
+	        + " so_child.allocated_stts, so_child.item_so_status, mm.mm_description, alloca.so_allocation_id, alloca.allocated_soqty allocated_s, "
+	        + " (select coilnumber from product_tblinwardentry inw where inw.inwardentryid = alloca.inward_entry_id) coilno, "
+	        + " (select ifnull(actualweight, plannedweight) from product_instruction ins where ins.instructionid = alloca.instruction_id) packetweight, "
+	        + " (select subgrade_name from jsw_subgrade_master a where a.subgrade_id = mm.subgrade_id) as subgrade_name, "
+	        + " (select grade_name from jsw_grade_master grade where grade.grade_id = mm.grade_id) as grade_name,"
+	        + " thickness, width, length, (select partyname from product_tblpartydetails where npartyid = wm.party_id) partyname, "
+	        + " so.refno, so.branch_id, ware_house_name,"
+	        + " (select branch_name from jsw_branch_master brnch where brnch.branch_id = so.branch_id) brnchname "
+	        + " from jsw_sales_order so "
+	        + " left outer join jsw_sales_order_child so_child on so_child.so_id = so.so_id and so_child.is_deleted = 0 "
+	        + " left outer join jsw_sales_order_allocation alloca on so_child.so_child_id = alloca.so_child_id "
+	        + "   and (alloca.instruction_id is null or alloca.instruction_id = '') "
+	        + " left outer join jsw_material_master mm on mm.mm_id = so_child.mm_id "
+	        + " left outer join jsw_warehouse_master wm on wm.ware_house_id = so_child.wearhouse_id "
+	        + " where so.is_deleted = 0 and alloca.inward_entry_id = :inwardEntryId "
+	        + " order by so.so_id desc", nativeQuery = true)
 	List<Object[]> coilAllocationDetails(@Param("inwardEntryId") int inwardEntryId);
-
+	
 	@Query(value = "select so.so_id,so.refno so_number,material_name,CAST(NULL AS CHAR) as cutno,so.total_soqty, so.cp_status,"
 			+ " so_child.so_child_id, DATE_FORMAT(socreatedate, '%d-%m-%Y'), so_child.mm_id, inward.inwardentryid, so_child.soqty, so_child.allocated_soqty, "
 			+ " so_child.allocated_stts,so_child.item_so_status,mm.mm_description, alloca.so_allocation_id, alloca.allocated_soqty alloqty, "
