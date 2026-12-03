@@ -111,5 +111,24 @@ public interface MaterialMasterJswRepository
 			@Param("thickness") java.math.BigDecimal thickness,
 			@Param("width") java.math.BigDecimal width);
 
+	/**
+	 * Active pipe / tube MMIDs for /material/pipetube/dimensions. :keywords (a MySQL regexp) is matched
+	 * against product name + MM description; the service then decides CHS / SHS / RHS per row.
+	 * Columns: 0 mm_id, 1 mm_description, 2 product_name, 3 brand_name, 4 grade_name, 5 subgrade_name,
+	 * 6 thickness, 7 width, 8 length, 9 o_diameter, 10 nb, 11 i_diameter
+	 */
+	@Query(value = "select material.mm_id, material.mm_description, product.product_name, "
+			+ " brand.brand_name, grade.grade_name, subgrade.subgrade_name, "
+			+ " material.thickness, material.width, material.length, material.o_diameter, material.nb, material.i_diameter "
+			+ " from jsw_material_master material "
+			+ " left outer join jsw_brand_master brand on brand.brand_id = material.brand_id "
+			+ " left outer join jsw_product_master product on product.product_id = material.producttype_id "
+			+ " left outer join jsw_grade_master grade on grade.grade_id = material.grade_id "
+			+ " left outer join jsw_subgrade_master subgrade on subgrade.subgrade_id = material.subgrade_id "
+			+ " where material.mm_id is not null "
+			+ " and upper(concat(coalesce(product.product_name, ''), ' ', coalesce(material.mm_description, ''))) regexp :keywords "
+			+ " order by material.mm_id", nativeQuery = true)
+	List<Object[]> findPipeTubeMaterials(@Param("keywords") String keywords);
+
 	void deleteByMaterialId(Integer materaiId);
 }

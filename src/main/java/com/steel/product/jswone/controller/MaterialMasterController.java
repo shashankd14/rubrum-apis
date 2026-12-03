@@ -25,6 +25,7 @@ import com.steel.product.jswone.entity.SubCategoryJswEntity;
 import com.steel.product.jswone.entity.SubgradeMasterJswEntity;
 import com.steel.product.jswone.entity.SurfacetypeMasterJswEntity;
 import com.steel.product.jswone.entity.UomMasterJswEntity;
+import com.steel.product.jswone.request.PipeTubeDimensionRequest;
 import com.steel.product.jswone.request.SearchRequest;
 import com.steel.product.jswone.response.GradeDTO;
 import com.steel.product.jswone.service.MaterialMasterJswService;
@@ -129,6 +130,25 @@ public class MaterialMasterController {
 		return new ResponseEntity<Object>(pageResult, HttpStatus.OK);
 	} 
 	
+	/**
+	 * Pipe / tube MMIDs for planning: only the dimensions relevant to productType
+	 * (CHS: diameter, thickness / SHS: side, thickness / RHS: length, breadth, thickness),
+	 * only active MMIDs with those dimensions configured. When the requested dimensions have no
+	 * exact match, the nearest MMIDs are flagged recommended=true and listed first.
+	 */
+	@PostMapping({ "/pipetube/dimensions" })
+	public ResponseEntity<Object> getPipeTubeDimensions(@RequestBody PipeTubeDimensionRequest request) {
+		try {
+			Map<String, Object> response = materialService.getPipeTubeDimensions(request);
+			return new ResponseEntity<Object>(response, HttpStatus.OK);
+		} catch (IllegalArgumentException e) {
+			Map<String, Object> response = new HashMap<>();
+			response.put("status", "failure");
+			response.put("message", e.getMessage());
+			return new ResponseEntity<Object>(response, HttpStatus.BAD_REQUEST);
+		}
+	}
+
 	@PostMapping({ "/location" })
 	public ResponseEntity<Object> list(@RequestBody com.steel.product.trading.request.SearchRequest searchRequest) {
 		Map<String, Object> response = new HashMap<>();

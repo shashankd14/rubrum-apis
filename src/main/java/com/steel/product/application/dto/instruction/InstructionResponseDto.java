@@ -89,6 +89,12 @@ public class InstructionResponseDto {
 
 	private Boolean isSlitAndCut;
 
+	private String itemTag;
+
+	private Float od;
+
+	private Float nb;
+
 	private List<InstructionResponseDto> childInstructions;
 
 	private DeliveryResponseDto deliveryDetails;

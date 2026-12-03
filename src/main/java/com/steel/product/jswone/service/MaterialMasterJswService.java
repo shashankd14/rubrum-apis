@@ -84,4 +84,11 @@ public interface MaterialMasterJswService {
 
 	List<GradeDTO> getGradeWithSubGradesByBrand(int brand);
 
+	/**
+	 * Pipe / tube MMIDs with only the dimensions relevant to the product type (CHS / SHS / RHS),
+	 * flagging exact matches, or the nearest dimensions as recommended when no exact match exists.
+	 * @throws IllegalArgumentException when productType is not CHS, SHS or RHS
+	 */
+	Map<String, Object> getPipeTubeDimensions(com.steel.product.jswone.request.PipeTubeDimensionRequest request);
+
 }

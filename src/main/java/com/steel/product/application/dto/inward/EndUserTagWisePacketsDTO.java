@@ -29,4 +29,10 @@ public class EndUserTagWisePacketsDTO {
 
 	private String createdBy;
 
+	private String itemTag;
+
+	private Float od;
+
+	private Float nb;
+
 }

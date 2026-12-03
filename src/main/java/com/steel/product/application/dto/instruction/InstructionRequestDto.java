@@ -71,6 +71,12 @@ public class InstructionRequestDto {
 	private String remarks;
 
 	private String soRefNo;
+
+	private String itemTag;
+
+	private Float od;
+
+	private Float nb;
 	
 	private int soAllocationId;
 

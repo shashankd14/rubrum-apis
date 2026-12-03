@@ -1,34 +1,5 @@
 package com.steel.product.application.controller;
 
-import java.sql.Timestamp;
-import java.util.ArrayList;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-
-import javax.servlet.http.HttpServletRequest;
-
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.domain.Page;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.CrossOrigin;
-import org.springframework.web.bind.annotation.DeleteMapping;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.ModelAttribute;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.PutMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
-
 import com.steel.product.application.dto.delivery.DeliveryPDFRequestDTO;
 import com.steel.product.application.dto.instruction.WIPChildListResponseDTO;
 import com.steel.product.application.dto.inward.EndUserTagWisePacketsDTO;
@@ -39,22 +10,31 @@ import com.steel.product.application.dto.inward.WIPListResponseDTO;
 import com.steel.product.application.entity.InwardDoc;
 import com.steel.product.application.entity.InwardEntry;
 import com.steel.product.application.oauth.service.UserInfoService;
-import com.steel.product.application.service.AWSS3Service;
-import com.steel.product.application.service.EndUserTagsService;
-import com.steel.product.application.service.InwardDocService;
-import com.steel.product.application.service.InwardEntryService;
-import com.steel.product.application.service.MaterialDescriptionService;
-import com.steel.product.application.service.MaterialGradeService;
-import com.steel.product.application.service.PacketClassificationService;
-import com.steel.product.application.service.PartyDetailsService;
-import com.steel.product.application.service.StatusService;
-import com.steel.product.application.service.UserService;
+import com.steel.product.application.service.*;
 import com.steel.product.application.util.CommonUtil;
 import com.steel.product.jswone.service.MaterialMasterJswService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.extern.log4j.Log4j2;
 import net.minidev.json.JSONObject;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.Page;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import javax.servlet.http.HttpServletRequest;
 
 @RestController
 @CrossOrigin
@@ -86,9 +66,6 @@ public class InwardEntryController {
 	private PacketClassificationService packetClassificationService;
 
 	private EndUserTagsService endUserTagsService;
-
-	//@Autowired
-	//private MaterialMasterJswRepository materialMasterJswRepository;
 
 	private Timestamp timestamp = new Timestamp(System.currentTimeMillis());
 
@@ -131,17 +108,6 @@ public class InwardEntryController {
 				log.error("Invalid INWARD ID ");
 				return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Please enter valid MMID\"}", new HttpHeaders(), HttpStatus.BAD_REQUEST);
 			}
-			inwardEntry.setInwardType(inward.getInwardType());
-			/*String inwardType = inward.getInwardType();
-			if (inwardType == null || inwardType.trim().isEmpty()) {
-				MaterialMasterJswEntity materialMaster = materialMasterJswRepository.findFirstByMmId(inward.getMmId());
-				if (materialMaster == null) {
-					log.error("MMID not found in material master: " + inward.getMmId());
-					return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Please enter valid MMID\"}", new HttpHeaders(), HttpStatus.BAD_REQUEST);
-				}
-				inwardType = (materialMaster.getFormId() != null && materialMaster.getFormId() == 24) ? "TMT" : "Coil";
-				log.info("MMID " + inward.getMmId() + " formId = " + materialMaster.getFormId() + ", derived inwardType = " + inwardType);
-			}*/
 			inwardEntry.setInwardEntryId(0);
 			inwardEntry.setPurposeType(inward.getPurposeType());
 			try {
@@ -189,7 +155,11 @@ public class InwardEntryController {
 			inwardEntry.setStandardLength(inward.getStandardLength());
 			inwardEntry.setfQuantity(inward.getPresentWeight());
 			inwardEntry.setGrossWeight(inward.getGrossWeight());			
-			inwardEntry.setStatus(this.statusService.getStatusById(inward.getStatusId()));
+			if("Sheet".equals(inward.getInwardType())) {
+				inwardEntry.setStatus(this.statusService.getStatusById(inward.getStatusId()));
+			} else {
+				inwardEntry.setStatus(this.statusService.getStatusById(1));
+			}
 			inwardEntry.setvProcess(inward.getProcess());
 			inwardEntry.setTdcNo(inward.getTdcNo());
 			inwardEntry.setFpresent(inward.getPresentWeight());
@@ -361,6 +331,9 @@ public class InwardEntryController {
 				dto.setInwardStatus(result[9] != null ? (String) result[9] : null);
 				dto.setPacketStatus(result[10] != null ? (String) result[10] : null);
 				dto.setCreatedBy(result[11] != null ? (String) result[11] : null);
+				dto.setItemTag(result.length > 12 && result[12] != null ? (String) result[12] : null);
+				dto.setOd(result.length > 13 && result[13] != null ? ((Number) result[13]).floatValue() : null);
+				dto.setNb(result.length > 14 && result[14] != null ? ((Number) result[14]).floatValue() : null);
 				responseList.add(dto);
 			}
 			response.put("content", responseList);
@@ -476,6 +449,9 @@ public class InwardEntryController {
 			child.setStatusName(result[29] != null ? (String) result[29] : null);
 			child.setProcessName(result[30] != null ? (String) result[30] : null);
 			child.setSoNo(result[31] != null ? (String) result[31] : null);
+			child.setItemTag(result.length > 33 && result[33] != null ? (String) result[33] : null);
+			child.setOd(result.length > 34 && result[34] != null ? ((Number) result[34]).floatValue() : null);
+			child.setNb(result.length > 35 && result[35] != null ? ((Number) result[35]).floatValue() : null);
 
 			if (inwardMap != null && inwardMap.get(parent.getInwardEntryId()) != null) {
 				childList = inwardMap.get(parent.getInwardEntryId()).getInstruction();
