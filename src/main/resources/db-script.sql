@@ -346,3 +346,6 @@ CREATE TABLE IF NOT EXISTS product_delivery_delete_audit (
 	KEY idx_dda_delivery_id (delivery_id),
 	KEY idx_dda_inward_id (inward_id)
 );
+
+-- item tag / OD / NB captured per packet on /instruction/save and /instruction/update
+ALTER TABLE product_instruction ADD COLUMN item_tag VARCHAR(100), ADD COLUMN od FLOAT, ADD COLUMN nb FLOAT;

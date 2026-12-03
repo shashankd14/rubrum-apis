@@ -127,6 +127,7 @@ public class InwardEntryController {
 				inwardEntry.setEndUserTagsEntity(this.endUserTagsService.getEndUserTagsById(inward.getEndUserTagId()));
 			}
 			inwardEntry.setNoofpieces( inward.getNoofpieces());
+			inwardEntry.setInwardType( inward.getInwardType() );
 
 			inwardEntry.setCoilNumber(inward.getCoilNumber());
 			inwardEntry.setBatchNumber(inward.getBatchNumber());
@@ -155,11 +156,7 @@ public class InwardEntryController {
 			inwardEntry.setStandardLength(inward.getStandardLength());
 			inwardEntry.setfQuantity(inward.getPresentWeight());
 			inwardEntry.setGrossWeight(inward.getGrossWeight());			
-			if("Sheet".equals(inward.getInwardType())) {
-				inwardEntry.setStatus(this.statusService.getStatusById(inward.getStatusId()));
-			} else {
-				inwardEntry.setStatus(this.statusService.getStatusById(1));
-			}
+			inwardEntry.setStatus(this.statusService.getStatusById(inward.getStatusId()));
 			inwardEntry.setvProcess(inward.getProcess());
 			inwardEntry.setTdcNo(inward.getTdcNo());
 			inwardEntry.setFpresent(inward.getPresentWeight());
