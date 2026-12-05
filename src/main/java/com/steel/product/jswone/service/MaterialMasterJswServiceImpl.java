@@ -461,97 +461,17 @@ public class MaterialMasterJswServiceImpl implements MaterialMasterJswService {
 
 	// ===================== Pipe / Tube dimensions (CHS / SHS / RHS) =====================
 
-	/** Dimensions shown on the planning screen for each pipe / tube product type, in display order. */
-	private static final Map<String, List<String>> PIPE_TUBE_DIMENSIONS = new LinkedHashMap<>();
-	static {
-		PIPE_TUBE_DIMENSIONS.put("CHS", Arrays.asList("diameter", "thickness"));
-		PIPE_TUBE_DIMENSIONS.put("SHS", Arrays.asList("side", "thickness"));
-		PIPE_TUBE_DIMENSIONS.put("RHS", Arrays.asList("length", "breadth", "thickness"));
-	}
+	private static final List<String> PIPE_TUBE_TYPES = Arrays.asList("CHS", "SHS", "RHS");
 
-	/**
-	 * Material master column holding each dimension:
-	 * diameter = o_diameter, side = width, length = length, breadth = width, thickness = thickness.
-	 */
-	private static BigDecimal pipeTubeDimensionValue(PipeTubeMmidResponse mmid, String dimension) {
-		switch (dimension) {
-		case "diameter":
-			return mmid.getODiameter();
-		case "side":
-		case "breadth":
-			return mmid.getWidth();
-		case "length":
-			return mmid.getLength();
-		case "thickness":
-			return mmid.getThickness();
-		default:
-			return null;
-		}
-	}
-
-	private static BigDecimal requestedDimensionValue(PipeTubeDimensionRequest request, String dimension) {
-		switch (dimension) {
-		case "diameter":
-			return request.getDiameter();
-		case "side":
-			return request.getSide();
-		case "length":
-			return request.getLength();
-		case "breadth":
-			return request.getBreadth();
-		case "thickness":
-			return request.getThickness();
-		default:
-			return null;
-		}
-	}
-
-	/**
-	 * Words that mark a pipe / tube MMID in product name or MM description (MySQL regexp, upper case).
-	 * Rows found with it are then classified per shape by {@link #pipeTubeShape}.
-	 */
-	private static final String PIPE_TUBE_KEYWORDS = "CHS|SHS|RHS|PIPE|TUBE|HOLLOW|CIRCULAR|ROUND|SQUARE|RECTANG";
-
-	/**
-	 * CHS / SHS / RHS for an MMID from its product name and MM description. Explicit codes win, then
-	 * shape words; a plain pipe / tube / hollow section without a shape word is taken as round (CHS).
-	 */
-	static String pipeTubeShape(String productName, String mmDescription) {
-		String text = ((productName == null ? "" : productName) + " " + (mmDescription == null ? "" : mmDescription))
-				.toUpperCase();
-		if (text.contains("SHS")) {
-			return "SHS";
-		}
-		if (text.contains("RHS")) {
-			return "RHS";
-		}
-		if (text.contains("CHS")) {
-			return "CHS";
-		}
-		if (text.contains("SQUARE")) {
-			return "SHS";
-		}
-		if (text.contains("RECTANG")) {
-			return "RHS";
-		}
-		if (text.contains("CIRCULAR") || text.contains("ROUND") || text.contains("PIPE") || text.contains("TUBE")
-				|| text.contains("HOLLOW")) {
-			return "CHS";
-		}
-		return null;
-	}
-
-	/** How many nearest MMIDs are returned when dimensions are requested. */
-	private static final int MAX_PIPE_TUBE_RECOMMENDATIONS = 15;
-
-	/** Drops trailing zeros without going to scientific notation (50.00 -> 50, not 5E+1). */
-	private static BigDecimal plain(BigDecimal value) {
-		BigDecimal stripped = value.stripTrailingZeros();
-		return stripped.scale() < 0 ? stripped.setScale(0) : stripped;
-	}
+	/** At most this many nearest MMIDs are returned when a dimension or thickness is requested. */
+	private static final int PIPE_TUBE_MAX_RESULTS = 3;
 
 	private static boolean isPositive(BigDecimal value) {
 		return value != null && value.compareTo(BigDecimal.ZERO) > 0;
+	}
+
+	private static boolean sameValue(BigDecimal a, BigDecimal b) {
+		return a != null && b != null && a.compareTo(b) == 0;
 	}
 
 	private static BigDecimal toBigDecimal(Object value) {
@@ -569,126 +489,68 @@ public class MaterialMasterJswServiceImpl implements MaterialMasterJswService {
 	}
 
 	@Override
-	public Map<String, Object> getPipeTubeDimensions(PipeTubeDimensionRequest request) {
+	public List<PipeTubeMmidResponse> getPipeTubeDimensions(PipeTubeDimensionRequest request) {
 		String productType = request.getProductType() == null ? "" : request.getProductType().trim().toUpperCase();
-		List<String> dimensionFields = PIPE_TUBE_DIMENSIONS.get(productType);
-		if (dimensionFields == null) {
-			throw new IllegalArgumentException("productType must be one of " + PIPE_TUBE_DIMENSIONS.keySet());
-		}
-		log.info("In getPipeTubeDimensions, productType = " + productType);
-
-		List<Object[]> rows = materialMasterJswRepository.findPipeTubeMaterials(PIPE_TUBE_KEYWORDS);
-		int shapeMismatch = 0;
-		int missingDimension = 0;
-
-		// Requested dimensions: only those relevant to the product type, and > 0.
-		Map<String, BigDecimal> requested = new LinkedHashMap<>();
-		for (String dimension : dimensionFields) {
-			BigDecimal value = requestedDimensionValue(request, dimension);
-			if (isPositive(value)) {
-				requested.put(dimension, value);
-			}
+		if (!PIPE_TUBE_TYPES.contains(productType)) {
+			throw new IllegalArgumentException("productType must be one of " + PIPE_TUBE_TYPES);
 		}
 
-		// Build rows; keep only MMIDs where every relevant dimension is configured (valid).
-		List<PipeTubeMmidResponse> mmids = new ArrayList<>();
+		// dimension = slit (planning) width; it and thickness are ignored unless > 0.
+		BigDecimal slitWidth = isPositive(request.getDimension()) ? request.getDimension() : null;
+		BigDecimal thickness = isPositive(request.getThickness()) ? request.getThickness() : null;
+		log.info("In getPipeTubeDimensions, productType = " + productType + ", slitWidth = " + slitWidth
+				+ ", thickness = " + thickness + ", gradeId = " + request.getGradeId() + ", subgradeId = "
+				+ request.getSubgradeId());
+
+		// Shape, planning width, grade / subgrade filter, valid dimensions and nearest-first order
+		// are all done by the query.
+		List<Object[]> rows = materialMasterJswRepository.findPipeTubeMaterials(productType, request.getGradeId(),
+				request.getSubgradeId(), slitWidth == null ? BigDecimal.ZERO : slitWidth,
+				thickness == null ? BigDecimal.ZERO : thickness);
+
+		List<PipeTubeMmidResponse> all = new ArrayList<>();
+		List<PipeTubeMmidResponse> exactMatches = new ArrayList<>();
 		for (Object[] row : rows) {
 			PipeTubeMmidResponse mmid = new PipeTubeMmidResponse();
 			mmid.setMmId(toStr(row[0]));
 			mmid.setMmDescription(toStr(row[1]));
-			mmid.setProductName(toStr(row[2]));
-			mmid.setBrandName(toStr(row[3]));
-			mmid.setGradeName(toStr(row[4]));
-			mmid.setSubgradeName(toStr(row[5]));
-			mmid.setThickness(toBigDecimal(row[6]));
-			mmid.setWidth(toBigDecimal(row[7]));
-			mmid.setLength(toBigDecimal(row[8]));
-			mmid.setODiameter(toBigDecimal(row[9]));
-			mmid.setNb(toBigDecimal(row[10]));
-			mmid.setIDiameter(toBigDecimal(row[11]));
+			mmid.setThickness(toBigDecimal(row[2]));
+			// dimension = planning (slit) width this MMID needs
+			mmid.setDimension(toBigDecimal(row[7]));
 
-			if (!productType.equals(pipeTubeShape(mmid.getProductName(), mmid.getMmDescription()))) {
-				shapeMismatch++;
-				continue;
+			boolean exact = (slitWidth == null || sameValue(mmid.getDimension(), slitWidth))
+					&& (thickness == null || sameValue(mmid.getThickness(), thickness));
+			if (exact) {
+				exactMatches.add(mmid);
 			}
-
-			boolean valid = true;
-			for (String dimension : dimensionFields) {
-				BigDecimal value = pipeTubeDimensionValue(mmid, dimension);
-				if (!isPositive(value)) {
-					valid = false;
-					break;
-				}
-			}
-			if (!valid) {
-				missingDimension++;
-				continue;
-			}
-
-			if (!requested.isEmpty()) {
-				BigDecimal deviation = BigDecimal.ZERO;
-				boolean exact = true;
-				for (Map.Entry<String, BigDecimal> entry : requested.entrySet()) {
-					BigDecimal value = pipeTubeDimensionValue(mmid, entry.getKey());
-					BigDecimal diff = value.subtract(entry.getValue());
-					mmid.getDifference().put(entry.getKey(), plain(diff));
-					if (diff.compareTo(BigDecimal.ZERO) != 0) {
-						exact = false;
-					}
-					// relative difference, so thickness and diameter weigh alike
-					deviation = deviation.add(diff.abs().divide(entry.getValue(), 6, RoundingMode.HALF_UP));
-				}
-				mmid.setExactMatch(exact);
-				mmid.setDeviation(deviation.setScale(6, RoundingMode.HALF_UP));
-			}
-			mmids.add(mmid);
+			all.add(mmid);
 		}
 
-		log.info("getPipeTubeDimensions " + productType + ": " + rows.size() + " pipe/tube MMIDs found, "
-				+ shapeMismatch + " of another shape, " + missingDimension + " missing " + dimensionFields
-				+ ", " + mmids.size() + " listed");
+		log.info("getPipeTubeDimensions " + productType + ": " + all.size() + " valid MMIDs, "
+				+ exactMatches.size() + " exact");
 
-		// Nearest first (exact matches have deviation 0), then by MM_ID.
-		mmids.sort(Comparator.comparing(PipeTubeMmidResponse::getDeviation, Comparator.nullsLast(Comparator.naturalOrder()))
-				.thenComparing(PipeTubeMmidResponse::getMmId, Comparator.nullsLast(Comparator.naturalOrder())));
+		// Nothing requested: every valid MMID (dropdowns).
+		if (slitWidth == null && thickness == null) {
+			return all;
+		}
 
-		// With dimensions requested, only the nearest MAX_PIPE_TUBE_RECOMMENDATIONS MMIDs are returned;
-		// when none matches exactly, all of them are flagged recommended.
-		boolean exactMatchFound = mmids.stream().anyMatch(PipeTubeMmidResponse::isExactMatch);
-		List<PipeTubeMmidResponse> content = mmids;
-		Map<String, BigDecimal> recommendedDimension = null;
-		if (!requested.isEmpty()) {
-			content = new ArrayList<>(mmids.subList(0, Math.min(MAX_PIPE_TUBE_RECOMMENDATIONS, mmids.size())));
-			if (!exactMatchFound && !content.isEmpty()) {
-				content.forEach(mmid -> mmid.setRecommended(true));
-				recommendedDimension = new LinkedHashMap<>();
-				for (String dimension : dimensionFields) {
-					recommendedDimension.put(dimension, plain(pipeTubeDimensionValue(content.get(0), dimension)));
+		// Thickness requested: only the nearest available thickness (rows come nearest thickness first).
+		List<PipeTubeMmidResponse> candidates = all;
+		if (thickness != null && !all.isEmpty()) {
+			BigDecimal nearestGap = all.get(0).getThickness().subtract(thickness).abs();
+			candidates = new ArrayList<>();
+			for (PipeTubeMmidResponse mmid : all) {
+				if (mmid.getThickness().subtract(thickness).abs().compareTo(nearestGap) == 0) {
+					candidates.add(mmid);
 				}
 			}
 		}
-
-		String message;
-		if (mmids.isEmpty()) {
-			message = "No active " + productType + " dimensions are configured in the material master";
-		} else if (requested.isEmpty()) {
-			message = "Active " + productType + " dimensions";
-		} else if (exactMatchFound) {
-			message = "Exact dimension match found";
-		} else {
-			message = "No exact dimension match; " + content.size() + " nearest dimensions recommended";
+		// Exact matches (every requested value equal): return all of them.
+		if (!exactMatches.isEmpty()) {
+			return exactMatches;
 		}
-
-		Map<String, Object> response = new LinkedHashMap<>();
-		response.put("productType", productType);
-		response.put("dimensionFields", dimensionFields);
-		response.put("requestedDimensions", requested);
-		response.put("exactMatchFound", exactMatchFound);
-		response.put("recommendationAvailable", recommendedDimension != null);
-		response.put("recommendedDimension", recommendedDimension != null ? recommendedDimension : Collections.emptyMap());
-		response.put("message", message);
-		response.put("totalItems", content.size());
-		response.put("content", content);
-		return response;
+		// Otherwise the PIPE_TUBE_MAX_RESULTS nearest: the query orders by nearest thickness, then
+		// nearest dimension, then MM_ID.
+		return new ArrayList<>(candidates.subList(0, Math.min(PIPE_TUBE_MAX_RESULTS, candidates.size())));
 	}
 }

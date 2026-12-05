@@ -328,9 +328,6 @@ public class InwardEntryController {
 				dto.setInwardStatus(result[9] != null ? (String) result[9] : null);
 				dto.setPacketStatus(result[10] != null ? (String) result[10] : null);
 				dto.setCreatedBy(result[11] != null ? (String) result[11] : null);
-				dto.setItemTag(result.length > 12 && result[12] != null ? (String) result[12] : null);
-				dto.setOd(result.length > 13 && result[13] != null ? ((Number) result[13]).floatValue() : null);
-				dto.setNb(result.length > 14 && result[14] != null ? ((Number) result[14]).floatValue() : null);
 				responseList.add(dto);
 			}
 			response.put("content", responseList);
@@ -446,9 +443,6 @@ public class InwardEntryController {
 			child.setStatusName(result[29] != null ? (String) result[29] : null);
 			child.setProcessName(result[30] != null ? (String) result[30] : null);
 			child.setSoNo(result[31] != null ? (String) result[31] : null);
-			child.setItemTag(result.length > 33 && result[33] != null ? (String) result[33] : null);
-			child.setOd(result.length > 34 && result[34] != null ? ((Number) result[34]).floatValue() : null);
-			child.setNb(result.length > 35 && result[35] != null ? ((Number) result[35]).floatValue() : null);
 
 			if (inwardMap != null && inwardMap.get(parent.getInwardEntryId()) != null) {
 				childList = inwardMap.get(parent.getInwardEntryId()).getInstruction();

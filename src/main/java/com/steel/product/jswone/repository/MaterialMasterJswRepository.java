@@ -112,23 +112,68 @@ public interface MaterialMasterJswRepository
 			@Param("width") java.math.BigDecimal width);
 
 	/**
-	 * Active pipe / tube MMIDs for /material/pipetube/dimensions. :keywords (a MySQL regexp) is matched
-	 * against product name + MM description; the service then decides CHS / SHS / RHS per row.
-	 * Columns: 0 mm_id, 1 mm_description, 2 product_name, 3 brand_name, 4 grade_name, 5 subgrade_name,
-	 * 6 thickness, 7 width, 8 length, 9 o_diameter, 10 nb, 11 i_diameter
+	 * Pipe / tube MMIDs of one product type for /material/pipetube/dimensions, nearest to the requested
+	 * slit (planning) width first.
+	 *
+	 * Shape from product name + MM description: SHS / RHS / CHS codes first, then SQUARE -> SHS,
+	 * RECTANG -> RHS, CIRCULAR / ROUND / PIPE / TUBE / HOLLOW -> CHS.
+	 * Matched dimension per shape: CHS = outside diameter (o_diameter), SHS = side (width),
+	 * RHS = length + depth (e.g. 6000 + 80 = 6080).
+	 * Only rows with thickness and every dimension of the shape configured (> 0) are returned.
+	 * :gradeId / :subgradeId filter when > 0. With :thickness > 0 the nearest thickness ranks first,
+	 * then (with :dimension > 0) the nearest planning width, then mm_id.
+	 *
+	 * Columns: 0 mm_id, 1 mm_description, 2 thickness, 3 depth, 4 width, 5 length, 6 nb, 7 planning_width
 	 */
-	@Query(value = "select material.mm_id, material.mm_description, product.product_name, "
-			+ " brand.brand_name, grade.grade_name, subgrade.subgrade_name, "
-			+ " material.thickness, material.width, material.length, material.o_diameter, material.nb, material.i_diameter "
-			+ " from jsw_material_master material "
-			+ " left outer join jsw_brand_master brand on brand.brand_id = material.brand_id "
-			+ " left outer join jsw_product_master product on product.product_id = material.producttype_id "
-			+ " left outer join jsw_grade_master grade on grade.grade_id = material.grade_id "
-			+ " left outer join jsw_subgrade_master subgrade on subgrade.subgrade_id = material.subgrade_id "
-			+ " where material.mm_id is not null "
-			+ " and upper(concat(coalesce(product.product_name, ''), ' ', coalesce(material.mm_description, ''))) regexp :keywords "
-			+ " order by material.mm_id", nativeQuery = true)
-	List<Object[]> findPipeTubeMaterials(@Param("keywords") String keywords);
+	@Query(value = "select q.mm_id, q.mm_description, q.thickness, q.depth, q.width, q.length, q.nb, q.planning_width "
+			+ " from ( "
+			+ "   select s.*, "
+			+ "     case s.shape "
+			+ "       when 'CHS' then s.o_diameter "
+			+ "       when 'SHS' then s.width "
+			+ "       when 'RHS' then s.length + s.depth "
+			+ "     end as planning_width "
+			+ "   from ( "
+			+ "     select t.*, "
+			+ "       case "
+			+ "         when t.txt like '%SHS%' then 'SHS' "
+			+ "         when t.txt like '%RHS%' then 'RHS' "
+			+ "         when t.txt like '%CHS%' then 'CHS' "
+			+ "         when t.txt like '%SQUARE%' then 'SHS' "
+			+ "         when t.txt like '%RECTANG%' then 'RHS' "
+			+ "         when t.txt regexp 'CIRCULAR|ROUND|PIPE|TUBE|HOLLOW' then 'CHS' "
+			+ "       end as shape "
+			+ "     from ( "
+			+ "       select material.mm_id, material.mm_description, "
+			+ "         material.thickness, material.depth, material.width, material.length, "
+			+ "         material.nb, material.o_diameter, "
+			+ "         upper(concat(coalesce(product.product_name, ''), ' ', coalesce(material.mm_description, ''))) as txt "
+			+ "       from jsw_material_master material "
+			+ "       left outer join jsw_product_master product on product.product_id = material.producttype_id "
+			+ "       where material.mm_id is not null "
+			+ "         and (:gradeId <= 0 or material.grade_id = :gradeId) "
+			+ "         and (:subgradeId <= 0 or material.subgrade_id = :subgradeId) "
+			+ "     ) t "
+			+ "   ) s "
+			+ "   where s.shape = :productType "
+			+ "     and s.thickness > 0 "
+			+ "     and case s.shape "
+			+ "           when 'CHS' then s.o_diameter > 0 "
+			+ "           when 'SHS' then s.width > 0 "
+			+ "           when 'RHS' then s.length > 0 and s.depth > 0 "
+			+ "           else 0 "
+			+ "         end "
+			+ " ) q "
+			+ " order by "
+			+ "   case when :thickness > 0 then abs(q.thickness - :thickness) else 0 end, "
+			+ "   case when :dimension > 0 then abs(q.planning_width - :dimension) else 0 end, "
+			+ "   q.mm_id", nativeQuery = true)
+	List<Object[]> findPipeTubeMaterials(@Param("productType") String productType,
+			@Param("gradeId") int gradeId,
+			@Param("subgradeId") int subgradeId,
+			@Param("dimension") java.math.BigDecimal dimension,
+			@Param("thickness") java.math.BigDecimal thickness);
+
 
 	void deleteByMaterialId(Integer materaiId);
 }

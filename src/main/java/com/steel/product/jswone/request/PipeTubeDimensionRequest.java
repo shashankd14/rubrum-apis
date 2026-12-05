@@ -2,6 +2,8 @@ package com.steel.product.jswone.request;
 
 import java.math.BigDecimal;
 
+import javax.persistence.Column;
+
 import lombok.Data;
 
 /**
@@ -20,13 +22,11 @@ public class PipeTubeDimensionRequest {
 	/** CHS, SHS or RHS (required). */
 	private String productType;
 
-	private BigDecimal diameter;
-
-	private BigDecimal side;
-
-	private BigDecimal length;
-
-	private BigDecimal breadth;
+	private BigDecimal dimension;
 
 	private BigDecimal thickness;
+
+	private int gradeId;
+
+	private int subgradeId;
 }

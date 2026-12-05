@@ -89,6 +89,6 @@ public interface MaterialMasterJswService {
 	 * flagging exact matches, or the nearest dimensions as recommended when no exact match exists.
 	 * @throws IllegalArgumentException when productType is not CHS, SHS or RHS
 	 */
-	Map<String, Object> getPipeTubeDimensions(com.steel.product.jswone.request.PipeTubeDimensionRequest request);
+	List<com.steel.product.jswone.response.PipeTubeMmidResponse> getPipeTubeDimensions(com.steel.product.jswone.request.PipeTubeDimensionRequest request);
 
 }

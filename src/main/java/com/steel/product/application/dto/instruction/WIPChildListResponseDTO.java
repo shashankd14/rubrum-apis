@@ -43,11 +43,8 @@ public class WIPChildListResponseDTO {
 
 	private String soNo;
 
-	private String itemTag;
 
-	private Float od;
 
-	private Float nb;
 
 	private Date instructionDate;
 

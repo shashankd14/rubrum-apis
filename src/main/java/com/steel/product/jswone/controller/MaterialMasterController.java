@@ -131,16 +131,13 @@ public class MaterialMasterController {
 	} 
 	
 	/**
-	 * Pipe / tube MMIDs for planning: only the dimensions relevant to productType
-	 * (CHS: diameter, thickness / SHS: side, thickness / RHS: length, breadth, thickness),
-	 * only active MMIDs with those dimensions configured. When the requested dimensions have no
-	 * exact match, the nearest MMIDs are flagged recommended=true and listed first.
+	 * Pipe / tube MMIDs of productType for planning, matched on slit width (dimension) and thickness:
+	 * exact matches when there are any, else the nearest ones; every valid MMID when neither is sent.
 	 */
 	@PostMapping({ "/pipetube/dimensions" })
 	public ResponseEntity<Object> getPipeTubeDimensions(@RequestBody PipeTubeDimensionRequest request) {
 		try {
-			Map<String, Object> response = materialService.getPipeTubeDimensions(request);
-			return new ResponseEntity<Object>(response, HttpStatus.OK);
+			return new ResponseEntity<Object>(materialService.getPipeTubeDimensions(request), HttpStatus.OK);
 		} catch (IllegalArgumentException e) {
 			Map<String, Object> response = new HashMap<>();
 			response.put("status", "failure");

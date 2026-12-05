@@ -357,15 +357,6 @@ public class InstructionServiceImpl implements InstructionService {
             instruction.setAdditionalWeight( ins.getPt() );
           	scrapWeight = scrapWeight + (ins.getPlannedWeight() - ins.getActualWeight());
             instruction.setActualNoOfPieces(ins.getActualNoOfPieces());
-            if (ins.getItemTag() != null) {
-                instruction.setItemTag(ins.getItemTag());
-            }
-            if (ins.getOd() != null) {
-                instruction.setOd(ins.getOd());
-            }
-            if (ins.getNb() != null) {
-                instruction.setNb(ins.getNb());
-            }
             if(ins.getPacketClassificationId()!=null && ins.getPacketClassificationId() >0 ) {
                 PacketClassification packetClassificationEntity=packetClassificationMap.get(ins.getPacketClassificationId());
                 if("WIP".equals(packetClassificationEntity.getClassificationName())) {
@@ -379,8 +370,15 @@ public class InstructionServiceImpl implements InstructionService {
 			instruction.setStatus(currentStatus);
 			instruction.setUpdatedBy(userId);
 			if (currentStatus != null && currentStatus.getStatusId() == 3) {
-				instruction.setFinishedDate(new Date());
-				instruction.setFinishedBy(userId);
+				if ("WIPtoFG".equalsIgnoreCase(instructionFinishDto.getTaskType())) {
+					// actual finish: stamp the finished date/user
+					instruction.setFinishedDate(new Date());
+					instruction.setFinishedBy(userId);
+				} else if (instruction.getFinishedDate() == null) {
+					// FGtoFG edit finish: keep the original finished date, only fill if missing
+					instruction.setFinishedDate(new Date());
+					instruction.setFinishedBy(userId);
+				}
 			}
             updatedInstructionList.add(instruction);
         }

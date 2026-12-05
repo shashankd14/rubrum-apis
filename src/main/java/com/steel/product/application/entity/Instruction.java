@@ -166,15 +166,6 @@ public class Instruction {
     @Column(name = "mmid")
     private String mmid;
 
-    @Column(name = "item_tag")
-    private String itemTag;
-
-    @Column(name = "od")
-    private Float od;
-
-    @Column(name = "nb")
-    private Float nb;
-
     /** fgReferenceId of the FG (cut-to-length) inventory adjustment this packet was sent in. */
     @Column(name = "fg_reference_id")
     private String fgReferenceId;
@@ -241,9 +232,6 @@ public class Instruction {
 		instructionResponseDto.setActualYieldLossRatio(instruction.getPartDetails() != null ? instruction.getPartDetails().getActualYieldLossRatio(): null);
 		instructionResponseDto.setPdfS3Url(instruction.getPartDetails() != null ? instruction.getPartDetails().getPdfS3Url() : null);
 		instructionResponseDto.setSono(instruction.getSono());
-		instructionResponseDto.setItemTag(instruction.getItemTag());
-		instructionResponseDto.setOd(instruction.getOd());
-		instructionResponseDto.setNb(instruction.getNb());
 		return instructionResponseDto;
     }
 
