@@ -34,6 +34,9 @@ public class InwardReportViewEntity {
 	@Column(name = "customerbatchid")
 	private String customerbatchid;
 
+	@Column(name = "mothercoilno")
+	private String mothercoilno;
+
 	@Column(name = "received_date")
 	private String receivedDate;
 
