@@ -42,6 +42,13 @@ public class DeliveryOrderRequest extends BaseRequest {
 
 	private String receiverSignatures;
 
+	/** Customer delivery location: MAIN, ALT or A:<address id>, with its address and state. */
+	private String shipToKey;
+
+	private String shipToAddress;
+
+	private String shipToState;
+
 	/** Stock lots picked for the order's items. Lots in several godowns split the proforma into one order per godown. */
 	private List<DoAllocationLine> allocations;
 

@@ -450,6 +450,9 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 				child.setLocationId(request.getFromLocationId());
 				child.setEstimateDeliveryDate(deliveryDate);
 				child.setRemarks(item.getRemarks() == null ? "" : item.getRemarks().trim());
+				child.setShipToKey(request.getShipToKey());
+				child.setShipToAddress(request.getShipToAddress());
+				child.setShipToState(request.getShipToState());
 				child.setStatus("PROFORMA");
 				child.setIsDeleted(false);
 				child.setCreatedBy(userId);
@@ -514,7 +517,10 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 					.filter(t -> "TAX_TYPE".equals(t.getTermType()) && !Boolean.TRUE.equals(t.getIsDeleted())).orElse(null);
 		}
 		String from = allocationRepository.locationState(request.getFromLocationId());
-		String to = allocationRepository.customerState(request.getBillToCustomerId());
+		// Ship To state when a delivery location was picked, else the customer's own state.
+		String to = request.getShipToState() != null && !request.getShipToState().trim().isEmpty()
+				? request.getShipToState().trim().toUpperCase()
+				: allocationRepository.customerState(request.getBillToCustomerId());
 		if (from == null || to == null) return null;
 		String scope = from.equals(to) ? "INTRA_STATE" : "INTER_STATE";
 		return termRepository.findAll().stream()

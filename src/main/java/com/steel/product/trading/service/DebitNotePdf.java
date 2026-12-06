@@ -40,11 +40,24 @@ public final class DebitNotePdf {
         Paragraph materialName = new Paragraph(text(note.getMaterialDescription()), font(11, true, INK));
         materialName.setSpacingAfter(10); document.add(materialName);
 
-        boolean perMt = "Per MT".equals(note.getDebitRateUnit());
-        PdfPTable line = new PdfPTable(new float[] { 1.2f, 1.2f, 1.4f }); line.setWidthPercentage(100);
-        cell(line, "Quantity (KG)", true, false); cell(line, perMt ? "Rate (INR/MT)" : "Rate (INR/KG)", true, true); cell(line, "Amount (INR)", true, true);
-        cell(line, number(note.getDebitQty()), false, false); cell(line, money(note.getDebitRate()), false, true); cell(line, money(note.getDebitTaxable()), false, true);
-        line.setSpacingAfter(12); document.add(line);
+        if (note.getItems() != null && !note.getItems().isEmpty()) {
+            // Item-wise debit note: one row per inward item.
+            PdfPTable lines = new PdfPTable(new float[] { 2.6f, 1f, 1f, 1.3f, 1.1f, 1.3f }); lines.setWidthPercentage(100);
+            cell(lines, "Item", true, false); cell(lines, "Qty (KG)", true, true); cell(lines, "Rate (INR/KG)", true, true);
+            cell(lines, "Amount (INR)", true, true); cell(lines, "Tax (INR)", true, true); cell(lines, "Total (INR)", true, true);
+            for (com.steel.product.trading.request.DebitNoteItem item : note.getItems()) {
+                cell(lines, text(item.getItemName()), false, false); cell(lines, number(item.getQtyKg()), false, true);
+                cell(lines, money(item.getRate()), false, true); cell(lines, money(item.getAmount()), false, true);
+                cell(lines, money(item.getTaxAmount()), false, true); cell(lines, money(item.getTotal()), false, true);
+            }
+            lines.setSpacingAfter(12); document.add(lines);
+        } else {
+            boolean perMt = "Per MT".equals(note.getDebitRateUnit());
+            PdfPTable line = new PdfPTable(new float[] { 1.2f, 1.2f, 1.4f }); line.setWidthPercentage(100);
+            cell(line, "Quantity (KG)", true, false); cell(line, perMt ? "Rate (INR/MT)" : "Rate (INR/KG)", true, true); cell(line, "Amount (INR)", true, true);
+            cell(line, number(note.getDebitQty()), false, false); cell(line, money(note.getDebitRate()), false, true); cell(line, money(note.getDebitTaxable()), false, true);
+            line.setSpacingAfter(12); document.add(line);
+        }
 
         PdfPTable totals = new PdfPTable(new float[] { 3f, 1.4f }); totals.setWidthPercentage(100);
         total(totals, "Taxable amount", money(note.getDebitTaxable()), false);
@@ -66,7 +79,7 @@ public final class DebitNotePdf {
 
     private static Font font(float size, boolean bold, BaseColor color) { return new Font(Font.FontFamily.HELVETICA, size, bold ? Font.BOLD : Font.NORMAL, color); }
     private static String text(Object value) { return value == null || value.toString().trim().isEmpty() ? "-" : value.toString(); }
-    private static String number(BigDecimal value) { return value == null ? "0" : value.stripTrailingZeros().toPlainString(); }
+    private static String number(BigDecimal value) { return value == null ? "-" : value.stripTrailingZeros().toPlainString(); }
     private static String money(BigDecimal value) { return value == null ? "-" : "INR " + new DecimalFormat("#,##0.00").format(value); }
     private static String date(Date value) { return value == null ? "-" : new SimpleDateFormat("dd MMM yyyy").format(value); }
     private static void detail(PdfPTable table, String label, Object value) {

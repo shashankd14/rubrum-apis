@@ -44,6 +44,13 @@ public class EQPChildResponse {
 	private String estimateDeliveryDate;
 
 	private String remarks;
+
+	/** Customer delivery location: MAIN, ALT or A:<address id>, with its address and state. */
+	private String shipToKey;
+
+	private String shipToAddress;
+
+	private String shipToState;
 	
 	private String status;
 

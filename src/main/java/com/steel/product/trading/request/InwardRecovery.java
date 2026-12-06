@@ -35,4 +35,6 @@ public class InwardRecovery {
 	private String debitRemark;
 	/** PENDING, ACCEPTED, REJECTED or CANCELLED; set by the server. */
 	private String debitNoteStatus;
+	/** Item-wise lines; when present the debit note totals are their sum. Empty = one amount for the inward. */
+	private java.util.List<DebitNoteItem> items;
 }

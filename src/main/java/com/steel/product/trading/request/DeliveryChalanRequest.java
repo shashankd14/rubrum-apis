@@ -80,6 +80,13 @@ public class DeliveryChalanRequest extends BaseRequest {
 
 	private String dcVersion;
 
+	/** Customer delivery location: MAIN, ALT or A:<address id>, with its address and state. */
+	private String shipToKey;
+
+	private String shipToAddress;
+
+	private String shipToState;
+
 
 	/** Dispatched quantity per item; items not listed keep their quoted quantity. */
 	private java.util.List<DcItemQuantity> items;

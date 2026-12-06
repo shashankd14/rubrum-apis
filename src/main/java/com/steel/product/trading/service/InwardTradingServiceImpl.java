@@ -121,6 +121,8 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 			
 			Map<Integer, Integer> oldChildIdsMap = new HashMap<>();
 			List<Integer> missedChildIds = new ArrayList<>();
+			// Saved items in the order of the request, so debit note lines can name an item by position.
+			List<InwardTradingChildEntity> orderedChildren = new ArrayList<>();
 			
 			if (request.getInwardId() != null && request.getInwardId() > 0) {
 				InwardTradingEntity oldEntity = null;
@@ -183,6 +185,7 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 				//System.out.println("hi getItemsList().size - "+itemsList.size());
 				//System.out.println("hi missedChildIds size - "+missedChildIds.size());
 				childRepository.saveAll(itemsList);
+				orderedChildren.addAll(itemsList);
 				numberNewLines(inwardTradingEntity.getInwardNo(), inwardTradingEntity.getItemsList(), itemsList);
 				if (!missedChildIds.isEmpty()) {
 					childRepository.deleteData(missedChildIds, request.getUserId());
@@ -207,6 +210,7 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 					childEntity.setCreatedBy(request.getUserId());
 					childEntity.setCreatedOn(new Date());
 					inwardTradingEntity.addItem(childEntity);
+					orderedChildren.add(childEntity);
 				}
 				inwardTradingRepository.save(inwardTradingEntity);
 				if (inwardTradingEntity.getInwardNo() == null || inwardTradingEntity.getInwardNo().trim().isEmpty()) {
@@ -225,8 +229,16 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 				otherChargeRepository.replace(inwardTradingEntity.getInwardId(), otherChargeLines);
 			}
 			com.steel.product.trading.request.InwardRecovery savedRecovery = null;
+			// The recovery and cost shares are written with plain SQL: send the inward and its items first.
+			inwardTradingRepository.flush();
+			List<Integer> childIdsInOrder = new ArrayList<>();
+			for (InwardTradingChildEntity child : orderedChildren) childIdsInOrder.add(child.getItemchildId());
 			if (recovery != null) {
-				savedRecovery = recoveryRepository.save(inwardTradingEntity.getInwardId(), request.getVendorId(), recovery, deductFreight, raiseDebitNote, request.getUserId());
+				savedRecovery = recoveryRepository.save(inwardTradingEntity.getInwardId(), request.getVendorId(), recovery, deductFreight, raiseDebitNote,
+						request.getUserId(), childIdsInOrder);
+			} else {
+				// Weights may have changed: the freight / debit note shares follow the items.
+				recoveryRepository.recomputeCostReduction(inwardTradingEntity.getInwardId());
 			}
 			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.DOCUMENT, documents);
 			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.QC_CERTIFICATE, qcCertificates);

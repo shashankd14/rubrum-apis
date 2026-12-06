@@ -66,6 +66,16 @@ public class EQPChildEntity {
 	@Column(name = "remarks")
 	private String remarks;
 
+	/** Customer delivery location: MAIN, ALT or A:<address id>; the address and state are kept as sent. */
+	@Column(name = "ship_to_key")
+	private String shipToKey;
+
+	@Column(name = "ship_to_address")
+	private String shipToAddress;
+
+	@Column(name = "ship_to_state")
+	private String shipToState;
+
 	@Column(name = "status")
 	private String status;
 

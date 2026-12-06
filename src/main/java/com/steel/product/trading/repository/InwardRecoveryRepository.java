@@ -46,12 +46,33 @@ public class InwardRecoveryRepository {
 			r.setFreightQty(null); r.setFreightRate(null); r.setFreightAmount(null);
 		}
 		if (raiseDebitNote) {
-			r.setDebitQty(positive(r.getDebitQty(), "Enter the debit note quantity."));
-			r.setDebitRate(positive(r.getDebitRate(), "Enter the debit note rate."));
+			BigDecimal lineTaxRate = r.getTaxRate() == null ? BigDecimal.ZERO : r.getTaxRate();
+			if (lineTaxRate.signum() < 0 || lineTaxRate.compareTo(HUNDRED) > 0) throw new IllegalArgumentException("Enter a tax rate between 0 and 100.");
+			if (normalizeItems(r, lineTaxRate)) {
+				r.setTaxRate(lineTaxRate);
+				r.setReason(limit(r.getReason() == null || r.getReason().trim().isEmpty() ? "Material Shortage" : r.getReason().trim(), 255));
+				r.setMaterialDescription(limit(r.getMaterialDescription(), 1000));
+				r.setDebitRemark(limit(r.getDebitRemark(), 2000));
+				r.setOriginalInvoiceNo(limit(r.getOriginalInvoiceNo(), 100));
+				r.setTaxName(limit(r.getTaxName(), 100));
+				if (r.getDebitNoteDate() == null) r.setDebitNoteDate(new Date());
+				return r;
+			}
+			// One amount for the whole inward. Quantity and rate are optional: the amount can be typed
+			// directly. When both are given and no amount is typed, the amount is quantity x rate.
+			r.setDebitQty(optional(r.getDebitQty(), "Enter a debit note quantity of 0 or more."));
+			r.setDebitRate(optional(r.getDebitRate(), "Enter a debit note rate of 0 or more."));
 			String unit = "Per MT".equalsIgnoreCase(r.getDebitRateUnit()) ? "Per MT" : "Per KG";
 			r.setDebitRateUnit(unit);
-			BigDecimal quantity = "Per MT".equals(unit) ? r.getDebitQty().divide(THOUSAND, 6, RoundingMode.HALF_UP) : r.getDebitQty();
-			r.setDebitTaxable(money(quantity.multiply(r.getDebitRate())));
+			BigDecimal typed = r.getDebitTaxable();
+			if (typed != null && typed.signum() < 0) throw new IllegalArgumentException("Enter a debit note amount of 0 or more.");
+			if ((typed == null || typed.signum() == 0) && r.getDebitQty() != null && r.getDebitRate() != null) {
+				BigDecimal quantity = "Per MT".equals(unit) ? r.getDebitQty().divide(THOUSAND, 6, RoundingMode.HALF_UP) : r.getDebitQty();
+				typed = quantity.multiply(r.getDebitRate());
+			}
+			if (typed == null || typed.signum() <= 0)
+				throw new IllegalArgumentException("Enter the debit note amount, or a quantity and rate.");
+			r.setDebitTaxable(money(typed));
 			BigDecimal taxRate = r.getTaxRate() == null ? BigDecimal.ZERO : r.getTaxRate();
 			if (taxRate.signum() < 0 || taxRate.compareTo(HUNDRED) > 0) throw new IllegalArgumentException("Enter a tax rate between 0 and 100.");
 			r.setTaxRate(taxRate);
@@ -72,8 +93,19 @@ public class InwardRecoveryRepository {
 	 * A debit note keeps the number it was first given.
 	 */
 	public InwardRecovery save(int inwardId, Integer vendorId, InwardRecovery r, boolean deductFreight, boolean raiseDebitNote, Integer userId) {
+		return save(inwardId, vendorId, r, deductFreight, raiseDebitNote, userId, null);
+	}
+
+	/**
+	 * Saves the recovery, its debit note item lines and the items' cost reduction.
+	 * @param childIdsInOrder inward item ids in the order of the request's item list (resolves a line's itemIndex)
+	 */
+	public InwardRecovery save(int inwardId, Integer vendorId, InwardRecovery r, boolean deductFreight, boolean raiseDebitNote, Integer userId,
+			java.util.List<Integer> childIdsInOrder) {
 		if (!deductFreight && !raiseDebitNote) {
 			jdbc.update("DELETE FROM trading_inward_recovery WHERE inward_id = ?", inwardId);
+			jdbc.update("DELETE FROM trading_inward_debit_note_item WHERE inward_id = ?", inwardId);
+			recomputeCostReduction(inwardId);
 			return null;
 		}
 		boolean debit = raiseDebitNote;
@@ -101,7 +133,95 @@ public class InwardRecoveryRepository {
 			// Debit note withdrawn: keep only the freight deduction.
 			jdbc.update("UPDATE trading_inward_recovery SET debit_note_no = NULL, debit_note_date = NULL WHERE inward_id = ?", inwardId);
 		}
+		saveItems(inwardId, debit ? r.getItems() : null, childIdsInOrder);
+		recomputeCostReduction(inwardId);
 		return load(Collections.singletonList(inwardId)).get(inwardId);
+	}
+
+	private void saveItems(int inwardId, java.util.List<com.steel.product.trading.request.DebitNoteItem> lines, java.util.List<Integer> childIdsInOrder) {
+		jdbc.update("DELETE FROM trading_inward_debit_note_item WHERE inward_id = ?", inwardId);
+		if (lines == null) return;
+		java.util.Set<Integer> ownItems = new java.util.HashSet<>(jdbc.queryForList(
+				"SELECT itemchild_id FROM trading_inward_items WHERE inwardid = ? AND COALESCE(is_deleted, 0) = 0", Integer.class, inwardId));
+		int order = 0;
+		for (com.steel.product.trading.request.DebitNoteItem line : lines) {
+			Integer childId = line.getItemchildId();
+			if ((childId == null || !ownItems.contains(childId)) && line.getItemIndex() != null && childIdsInOrder != null
+					&& line.getItemIndex() >= 0 && line.getItemIndex() < childIdsInOrder.size()) {
+				childId = childIdsInOrder.get(line.getItemIndex());
+			}
+			if (childId != null && !ownItems.contains(childId)) childId = null;
+			jdbc.update("INSERT INTO trading_inward_debit_note_item (inward_id, itemchild_id, item_id, item_name, qty_kg, rate, amount, "
+					+ "tax_amount, total, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", inwardId, childId, line.getItemId(),
+					line.getItemName(), line.getQtyKg(), line.getRate(), line.getAmount(), line.getTaxAmount(), line.getTotal(), order++);
+		}
+	}
+
+	/**
+	 * Cost reduction of each inward item: its share of the freight deduction (by shortage KG = invoice -
+	 * actual weight; by actual weight when nothing is short) plus, once the vendor has ACCEPTED the debit
+	 * note, its debit note lines with tax (a debit note without item lines is shared by shortage KG).
+	 * Quantity, invoice weight and invoice value are not touched.
+	 */
+	public void recomputeCostReduction(int inwardId) {
+		java.util.List<Object[]> items = jdbc.query("SELECT itemchild_id, COALESCE(invoice_weight, 0) invoice_weight, COALESCE(net_weight, 0) net_weight "
+				+ "FROM trading_inward_items WHERE inwardid = ? AND COALESCE(is_deleted, 0) = 0 ORDER BY itemchild_id",
+				(rs, i) -> new Object[] { rs.getInt("itemchild_id"), rs.getBigDecimal("invoice_weight"), rs.getBigDecimal("net_weight") }, inwardId);
+		if (items.isEmpty()) return;
+		java.util.List<Object[]> header = jdbc.query("SELECT COALESCE(i.deduct_freight, 0) deduct_freight, COALESCE(i.raise_debit_note, 0) raise_debit_note, "
+				+ "r.freight_amount, r.debit_total, r.debit_note_no, r.debit_note_status FROM trading_inward i "
+				+ "LEFT JOIN trading_inward_recovery r ON r.inward_id = i.inward_id WHERE i.inward_id = ?",
+				(rs, i) -> new Object[] { rs.getBoolean("deduct_freight"), rs.getBoolean("raise_debit_note"), rs.getBigDecimal("freight_amount"),
+						rs.getBigDecimal("debit_total"), rs.getString("debit_note_no"), rs.getString("debit_note_status") }, inwardId);
+		BigDecimal freight = BigDecimal.ZERO, debitTotal = BigDecimal.ZERO;
+		boolean debitAccepted = false;
+		if (!header.isEmpty()) {
+			Object[] h = header.get(0);
+			if (Boolean.TRUE.equals(h[0]) && h[2] != null) freight = (BigDecimal) h[2];
+			debitAccepted = Boolean.TRUE.equals(h[1]) && h[4] != null && "ACCEPTED".equals(h[5]);
+			if (debitAccepted && h[3] != null) debitTotal = (BigDecimal) h[3];
+		}
+		Map<Integer, BigDecimal> reduction = new java.util.LinkedHashMap<>();
+		java.util.List<Integer> ids = new java.util.ArrayList<>();
+		java.util.List<BigDecimal> shortage = new java.util.ArrayList<>();
+		java.util.List<BigDecimal> actual = new java.util.ArrayList<>();
+		for (Object[] item : items) {
+			ids.add((Integer) item[0]);
+			reduction.put((Integer) item[0], BigDecimal.ZERO);
+			shortage.add(((BigDecimal) item[1]).subtract((BigDecimal) item[2]).max(BigDecimal.ZERO));
+			actual.add(((BigDecimal) item[2]).max(BigDecimal.ZERO));
+		}
+		java.util.List<BigDecimal> weights = shortage.stream().anyMatch(w -> w.signum() > 0) ? shortage : actual;
+		share(reduction, ids, weights, freight);
+		if (debitAccepted) {
+			java.util.List<Object[]> lines = jdbc.query("SELECT itemchild_id, total FROM trading_inward_debit_note_item WHERE inward_id = ?",
+					(rs, i) -> new Object[] { (Integer) rs.getObject("itemchild_id"), rs.getBigDecimal("total") }, inwardId);
+			BigDecimal unassigned = lines.isEmpty() ? debitTotal : BigDecimal.ZERO;
+			for (Object[] line : lines) {
+				Integer childId = (Integer) line[0];
+				if (childId != null && reduction.containsKey(childId)) reduction.merge(childId, (BigDecimal) line[1], BigDecimal::add);
+				else unassigned = unassigned.add((BigDecimal) line[1]);
+			}
+			share(reduction, ids, weights, unassigned);
+		}
+		for (Map.Entry<Integer, BigDecimal> entry : reduction.entrySet()) {
+			jdbc.update("UPDATE trading_inward_items SET cost_reduction = ? WHERE itemchild_id = ?", money(entry.getValue()), entry.getKey());
+		}
+	}
+
+	/** Adds {@code amount} to the items in proportion to {@code weights}; the last item takes the rounding. */
+	private static void share(Map<Integer, BigDecimal> reduction, java.util.List<Integer> ids, java.util.List<BigDecimal> weights, BigDecimal amount) {
+		if (amount == null || amount.signum() == 0) return;
+		BigDecimal total = weights.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+		BigDecimal given = BigDecimal.ZERO;
+		for (int i = 0; i < ids.size(); i++) {
+			BigDecimal part;
+			if (i == ids.size() - 1) part = amount.subtract(given);
+			else if (total.signum() > 0) part = money(amount.multiply(weights.get(i)).divide(total, 6, RoundingMode.HALF_UP));
+			else part = money(amount.divide(BigDecimal.valueOf(ids.size()), 6, RoundingMode.HALF_UP));
+			given = given.add(part);
+			reduction.merge(ids.get(i), part, BigDecimal::add);
+		}
 	}
 
 	/** Vendor of a saved, not deleted inward; null when the inward does not exist. */
@@ -120,6 +240,23 @@ public class InwardRecoveryRepository {
 		if (inwardIds == null || inwardIds.isEmpty()) return result;
 		named.query("SELECT * FROM trading_inward_recovery WHERE inward_id IN (:ids)",
 				new MapSqlParameterSource("ids", inwardIds), rs -> { result.put(rs.getInt("inward_id"), map(rs)); });
+		if (result.isEmpty()) return result;
+		named.query("SELECT * FROM trading_inward_debit_note_item WHERE inward_id IN (:ids) ORDER BY inward_id, sort_order, debit_note_item_id",
+				new MapSqlParameterSource("ids", result.keySet()), rs -> {
+					InwardRecovery r = result.get(rs.getInt("inward_id"));
+					if (r == null) return;
+					com.steel.product.trading.request.DebitNoteItem line = new com.steel.product.trading.request.DebitNoteItem();
+					line.setItemchildId((Integer) rs.getObject("itemchild_id"));
+					line.setItemId((Integer) rs.getObject("item_id"));
+					line.setItemName(rs.getString("item_name"));
+					line.setQtyKg(rs.getBigDecimal("qty_kg"));
+					line.setRate(rs.getBigDecimal("rate"));
+					line.setAmount(rs.getBigDecimal("amount"));
+					line.setTaxAmount(rs.getBigDecimal("tax_amount"));
+					line.setTotal(rs.getBigDecimal("total"));
+					if (r.getItems() == null) r.setItems(new java.util.ArrayList<>());
+					r.getItems().add(line);
+				});
 		return result;
 	}
 
@@ -149,6 +286,57 @@ public class InwardRecoveryRepository {
 
 	private static BigDecimal positive(BigDecimal value, String message) {
 		if (value == null || value.signum() <= 0) throw new IllegalArgumentException(message);
+		return value;
+	}
+
+	/**
+	 * Item-wise debit note: each line's amount is typed, or quantity x rate per KG; tax per line; the
+	 * header totals become the sum of the lines. Returns false when there are no item lines.
+	 */
+	private static boolean normalizeItems(InwardRecovery r, BigDecimal taxRate) {
+		if (r.getItems() == null) return false;
+		java.util.List<com.steel.product.trading.request.DebitNoteItem> lines = new java.util.ArrayList<>();
+		for (com.steel.product.trading.request.DebitNoteItem line : r.getItems()) {
+			if (line == null) continue;
+			BigDecimal qty = optional(line.getQtyKg(), "Enter a debit note quantity of 0 or more.");
+			BigDecimal rate = optional(line.getRate(), "Enter a debit note rate of 0 or more.");
+			BigDecimal amount = line.getAmount();
+			if (amount != null && amount.signum() < 0) throw new IllegalArgumentException("Enter a debit note amount of 0 or more.");
+			if ((amount == null || amount.signum() == 0) && qty != null && rate != null) amount = qty.multiply(rate);
+			if (amount == null || amount.signum() == 0) continue; // an empty line is dropped
+			line.setQtyKg(qty);
+			line.setRate(rate);
+			line.setAmount(money(amount));
+			line.setTaxAmount(money(line.getAmount().multiply(taxRate).divide(HUNDRED, 6, RoundingMode.HALF_UP)));
+			line.setTotal(money(line.getAmount().add(line.getTaxAmount())));
+			line.setItemName(limit(line.getItemName(), 255));
+			lines.add(line);
+		}
+		if (lines.isEmpty()) {
+			r.setItems(null);
+			return false;
+		}
+		r.setItems(lines);
+		BigDecimal taxable = BigDecimal.ZERO, tax = BigDecimal.ZERO, qty = BigDecimal.ZERO;
+		boolean allQty = true;
+		for (com.steel.product.trading.request.DebitNoteItem line : lines) {
+			taxable = taxable.add(line.getAmount());
+			tax = tax.add(line.getTaxAmount());
+			if (line.getQtyKg() == null) allQty = false; else qty = qty.add(line.getQtyKg());
+		}
+		r.setDebitTaxable(money(taxable));
+		r.setTaxAmount(money(tax));
+		r.setDebitTotal(money(taxable.add(tax)));
+		r.setDebitQty(allQty ? qty : null);
+		r.setDebitRate(lines.size() == 1 ? lines.get(0).getRate() : null);
+		r.setDebitRateUnit("Per KG");
+		return true;
+	}
+
+	/** Null stays null (not entered); otherwise must not be negative. */
+	private static BigDecimal optional(BigDecimal value, String message) {
+		if (value == null || value.signum() == 0) return value == null ? null : value;
+		if (value.signum() < 0) throw new IllegalArgumentException(message);
 		return value;
 	}
 
@@ -228,8 +416,11 @@ public class InwardRecoveryRepository {
 	 */
 	@org.springframework.transaction.annotation.Transactional
 	public boolean updateStatus(int inwardId, String status, Integer userId) {
-		return jdbc.update("UPDATE trading_inward_recovery SET debit_note_status = ?, status_updated_by = ?, status_updated_on = NOW()"
+		boolean changed = jdbc.update("UPDATE trading_inward_recovery SET debit_note_status = ?, status_updated_by = ?, status_updated_on = NOW()"
 				+ " WHERE inward_id = ? AND debit_note_no IS NOT NULL AND debit_note_status <> 'CANCELLED'", status, userId, inwardId) > 0;
+		// Only an accepted debit note lowers the items' cost; any other status puts it back.
+		if (changed) recomputeCostReduction(inwardId);
+		return changed;
 	}
 
 	private static Map<String, Object> bucket(long count, BigDecimal amount) {
