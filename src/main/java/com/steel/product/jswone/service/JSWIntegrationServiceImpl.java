@@ -270,9 +270,19 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 
 		log.info("******JSWIntegrationServiceImpl.mmidreceive*****");
 		String message = "MMID details saved successfully.";
+		JswoneAuditTrailEntity audit = new JswoneAuditTrailEntity();
+		ResponseEntity<Object> finalResponse = null;
 		try {
+			// ----------------------- AUDIT INIT -----------------------
+			audit.setProcessType("MMID_RECEIVE");
+			audit.setCreatedOn(new Date());
+			audit.setRequestUrl("/xternal/mmidreceive");
+			if (request != null && request.getData() != null) {
+				audit.setPoId(request.getData().getMmid());
+			}
 
 			String jsonReq = objectMapper.writeValueAsString(request);
+			audit.setRequestObj(jsonReq);
 			log.info("full req is : " + jsonReq);
 
 			MaterialMasterJswEntity destEntity = new MaterialMasterJswEntity();
@@ -290,6 +300,7 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 				dummy.setGrade(request.getData().getProduct().getGrade());
 				dummy.setSubgrade(request.getData().getProduct().getSub_grade());
 				dummy.setThickness(request.getData().getVariant().getThickness());
+				dummy.setDepth(request.getData().getVariant().getDepth());
 				dummy.setWidth(request.getData().getVariant().getWidth());
 				dummy.setLength(request.getData().getVariant().getLength());
 				dummy.setCoatingtype(request.getData().getVariant().getCoating_grade_gsm());
@@ -380,19 +391,39 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 					log.info("error while save --  " + e.getMessage());
 				}
 			} else {
-				return new ResponseEntity<Object>("{\"code\": \"6024\", \"message\": \"Please enter valid MMID\"}",
+				finalResponse = new ResponseEntity<Object>("{\"code\": \"6024\", \"message\": \"Please enter valid MMID\"}",
 						new HttpHeaders(), HttpStatus.BAD_REQUEST);
+				audit.setStatusCode("400");
+				audit.setSourceRespone((String) finalResponse.getBody());
+				audit.setDestinationResponse("");
+				jswoneAuditTrailRepository.save(audit);
+				return finalResponse;
 			}
 
 			HttpHeaders headers = new HttpHeaders();
 			headers.add("Content-Type", "application/json");
 			String json = objectMapper.writeValueAsString(destEntity);
 			ApiResponse response = new ApiResponse("0", message, objectMapper.readValue(json, Map.class));
-			return new ResponseEntity<Object>(response, HttpStatus.OK);
+			finalResponse = new ResponseEntity<Object>(response, HttpStatus.OK);
+			audit.setStatusCode("200");
+			audit.setSourceRespone(objectMapper.writeValueAsString(response));
+			audit.setDestinationResponse("");
+			jswoneAuditTrailRepository.save(audit);
+			return finalResponse;
 		} catch (Exception e) {
 			// e.printStackTrace();
-			return new ResponseEntity<Object>("{\"code\": \"404\", \"message\": \"Failed to save the MMID details\"}",
+			log.info("Error in mmidreceive == " + e.getMessage());
+			finalResponse = new ResponseEntity<Object>("{\"code\": \"404\", \"message\": \"Failed to save the MMID details\"}",
 					new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR);
+			try {
+				audit.setStatusCode("500");
+				audit.setDestinationResponse(e.getMessage());
+				audit.setSourceRespone((String) finalResponse.getBody());
+				jswoneAuditTrailRepository.save(audit);
+			} catch (Exception saveEx) {
+				log.error("MMID_RECEIVE audit save failed", saveEx);
+			}
+			return finalResponse;
 		}
 	}
 
