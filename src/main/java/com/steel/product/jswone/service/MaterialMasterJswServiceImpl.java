@@ -44,6 +44,7 @@ import com.steel.product.jswone.repository.UomMasterJswRepository;
 import com.steel.product.jswone.request.PipeTubeDimensionRequest;
 import com.steel.product.jswone.request.SearchRequest;
 import com.steel.product.jswone.response.GradeDTO;
+import com.steel.product.jswone.response.PipeTubeDimensionResponse;
 import com.steel.product.jswone.response.PipeTubeMmidResponse;
 import com.steel.product.jswone.response.SubGradeDTO;
 
@@ -489,7 +490,7 @@ public class MaterialMasterJswServiceImpl implements MaterialMasterJswService {
 	}
 
 	@Override
-	public List<PipeTubeMmidResponse> getPipeTubeDimensions(PipeTubeDimensionRequest request) {
+	public PipeTubeDimensionResponse getPipeTubeDimensions(PipeTubeDimensionRequest request) {
 		String productType = request.getProductType() == null ? "" : request.getProductType().trim().toUpperCase();
 		if (!PIPE_TUBE_TYPES.contains(productType)) {
 			throw new IllegalArgumentException("productType must be one of " + PIPE_TUBE_TYPES);
@@ -515,8 +516,12 @@ public class MaterialMasterJswServiceImpl implements MaterialMasterJswService {
 			mmid.setMmId(toStr(row[0]));
 			mmid.setMmDescription(toStr(row[1]));
 			mmid.setThickness(toBigDecimal(row[2]));
+			mmid.setDepth(toBigDecimal(row[3]));
+			mmid.setWidth(toBigDecimal(row[4]));
+			mmid.setLenght(toBigDecimal(row[5]));
 			// dimension = planning (slit) width this MMID needs
 			mmid.setDimension(toBigDecimal(row[7]));
+			mmid.setODiameter(toBigDecimal(row[8]));
 
 			boolean exact = (slitWidth == null || sameValue(mmid.getDimension(), slitWidth))
 					&& (thickness == null || sameValue(mmid.getThickness(), thickness));
@@ -529,9 +534,12 @@ public class MaterialMasterJswServiceImpl implements MaterialMasterJswService {
 		log.info("getPipeTubeDimensions " + productType + ": " + all.size() + " valid MMIDs, "
 				+ exactMatches.size() + " exact");
 
-		// Nothing requested: every valid MMID (dropdowns).
+		PipeTubeDimensionResponse response = new PipeTubeDimensionResponse();
+		// Exact matches (every requested value equal): all of them. With nothing requested every valid
+		// MMID counts as exact (dropdowns).
+		response.setExactMatchingValues(exactMatches);
 		if (slitWidth == null && thickness == null) {
-			return all;
+			return response;
 		}
 
 		// Thickness requested: only the nearest available thickness (rows come nearest thickness first).
@@ -545,12 +553,18 @@ public class MaterialMasterJswServiceImpl implements MaterialMasterJswService {
 				}
 			}
 		}
-		// Exact matches (every requested value equal): return all of them.
-		if (!exactMatches.isEmpty()) {
-			return exactMatches;
+		// Nearest: the PIPE_TUBE_MAX_RESULTS nearest MMIDs that are not exact matches. The query orders by
+		// nearest thickness, then nearest dimension, then MM_ID.
+		List<PipeTubeMmidResponse> nearest = new ArrayList<>();
+		for (PipeTubeMmidResponse mmid : candidates) {
+			if (nearest.size() >= PIPE_TUBE_MAX_RESULTS) {
+				break;
+			}
+			if (!exactMatches.contains(mmid)) {
+				nearest.add(mmid);
+			}
 		}
-		// Otherwise the PIPE_TUBE_MAX_RESULTS nearest: the query orders by nearest thickness, then
-		// nearest dimension, then MM_ID.
-		return new ArrayList<>(candidates.subList(0, Math.min(PIPE_TUBE_MAX_RESULTS, candidates.size())));
+		response.setNearestValuesList(nearest);
+		return response;
 	}
 }

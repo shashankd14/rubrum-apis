@@ -123,9 +123,10 @@ public interface MaterialMasterJswRepository
 	 * :gradeId / :subgradeId filter when > 0. With :thickness > 0 the nearest thickness ranks first,
 	 * then (with :dimension > 0) the nearest planning width, then mm_id.
 	 *
-	 * Columns: 0 mm_id, 1 mm_description, 2 thickness, 3 depth, 4 width, 5 length, 6 nb, 7 planning_width
+	 * Columns: 0 mm_id, 1 mm_description, 2 thickness, 3 depth, 4 width, 5 length, 6 nb, 7 planning_width,
+	 * 8 o_diameter
 	 */
-	@Query(value = "select q.mm_id, q.mm_description, q.thickness, q.depth, q.width, q.length, q.nb, q.planning_width "
+	@Query(value = "select q.mm_id, q.mm_description, q.thickness, q.depth, q.width, q.length, q.nb, q.planning_width, q.o_diameter "
 			+ " from ( "
 			+ "   select s.*, "
 			+ "     case s.shape "
