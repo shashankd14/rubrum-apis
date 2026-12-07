@@ -1,0 +1,1687 @@
+=======================Report Query =======================
+
+1. STOCK REPORT:
+
+				CREATE or replace VIEW stock_report_vw AS   	
+					select ROW_NUMBER() OVER(ORDER BY coilnumber) AS id, coilnumber as coilNumber,customerbatchid as customerBatchId, 
+					material_desc as material_desc, material_grade as material_grade,coilage,
+					 round(fthickness,2) as fthickness,round(fwidth,2) fwidth,round(flength,2) flength,
+					 round(fquantity/1000,3) as net_weight, 
+					 inward_status inward_status,round(in_stock_weight/1000,3) in_stock_weight,round(Unprocessed_Weight/1000,3) unprocessed_weight,
+					 remarks,
+					 npartyid party_id,inwardid, mnth,enduser_tag_name,batchnumber,tdc_no
+					 from
+					(
+					select inwardid, coilnumber,customerbatchid, material_desc, material_grade,
+					 fthickness,fwidth,flength,fquantity, Unprocessed_Weight,in_stock_weight,inward_status,
+					 packet_id, thickness, plannedwidth,plannedlength, plannedweight, process_status,instruction_status,classification_tag,
+					 enduser_tag_name, actualweight,WIP_Weight, Ready_to_weight,FG_Weight, siltcutcnt,remarks,
+					 npartyid,mnth,coilage, batchnumber,tdc_no
+					 from
+					(
+					
+					select * from (
+					
+					SELECT
+						 inwardid, '' coilnumber,'' customerbatchid,'' material_desc,'' material_grade,
+						 '' fthickness,'' fwidth,'' flength,'' fquantity,'' as Unprocessed_Weight,'' in_stock_weight,'' inward_status,
+						 instructionid packet_id, '' thickness, plannedwidth, plannedlength, plannedweight,
+						(select processname from product_process where processid=child.processid) as process_status ,
+						(select statusname from product_status where statusid=child.status) as instruction_status,
+						(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+						'' enduser_tag_name, actualweight,               
+						'' as  WIP_Weight, '' as  Ready_to_weight,'' as FG_Weight, parentgroupid,
+						(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt ,
+						'' as remarks, npartyid, MONTH(parent.createdon) as mnth ,'' as coilage,'' as batchnumber,'' as tdc_no
+
+					FROM
+					   product_tblinwardentry parent, product_instruction child 
+					   where child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status!=4 ) a  where 1=1 AND
+							CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END
+					   
+						union
+					   
+					   SELECT
+						inwardentryid, coilnumber, customerbatchid, -- inwrd.mm_id as mm_id,
+				(SELECT vdescription FROM   product_tblmatdescription ss WHERE ss.nmatid = inwrd.nmatid) AS material_desc,
+				(SELECT gradename FROM product_material_grades vv WHERE vv.gradeid = inwrd.materialgradeid) AS material_grade,
+						fthickness,fwidth,flength,fquantity, 
+					   (case when fpresent >=100 then fpresent else 0.00 end) as Unprocessed_Weight,
+						in_stock_weight,
+						(select statusname from product_status where statusid=vstatus) as inward_status,
+						'' packet_id,
+						'' thickness, '' plannedwidth, '' plannedlength, '' plannedweight,'' process_status,
+						'' as instruction_status,
+						'' as classification_tag , '' enduser_tag_name,'' actualweight,						
+						(select sum(plannedweight) from (            
+						SELECT plannedweight,(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt 
+							FROM product_tblinwardentry parent, product_instruction child 
+							where child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status=2 and parent.inwardentryid=inwrd.inwardentryid) a  
+							where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END  ) as  WIP_Weight,
+
+						(select sum(plannedweight) from (            
+						SELECT plannedweight,(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt 
+							FROM product_tblinwardentry parent, product_instruction child 
+							where child.isdeleted=0  and parent.inwardentryid = child.inwardid and child.status=3 and parent.inwardentryid=inwrd.inwardentryid) a  
+							where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END  ) as  Ready_to_weight,
+						 (SELECT sum(actualweight) FROM product_instruction inss where inss.inwardid=inwrd.inwardentryid and status!=4) as FG_Weight, 
+						0 as siltcutcnt,null parentgroupid, inwrd.remarks as remarks, npartyid, MONTH(inwrd.createdon) as mnth,
+                          DATEDIFF  ( curdate() , date_format(inwrd.createdon, '%Y-%m-%d')) coilage, batchnumber,tdc_no
+					FROM
+						product_tblinwardentry inwrd where vstatus!=4 
+						) a where 1=1 and coilNumber<>'' order by inwardid desc, packet_id asc
+
+					) b where 1=1 and coilNumber<>'' ;
+					
+								
+2. Stock Details Report:
+							
+=====================	NEw query as on 5th Dec 2026
+							
+					CREATE or replace VIEW stock_details_report_vw AS	
+					WITH base AS (
+						SELECT s.*, 0 AS sort_order
+						FROM (
+							-- Branch 1: instruction-level rows
+							SELECT
+								CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+								inwardentryid,
+								coilnumber,
+								customerbatchid,
+								CAST(DATEDIFF(curdate(), date_format(child.updatedon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+								CAST(DATEDIFF(curdate(), date_format(parent.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+								CAST(date_format(child.updatedon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+								CAST(date_format(parent.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+								batchnumber,
+								CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = parent.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+								batchnumber AS mothercoilno,
+								CAST(instructionid AS CHAR) COLLATE utf8mb4_0900_ai_ci AS packet_id,
+								CASE WHEN SUBSTRING(coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+									 WHEN SUBSTRING(coilnumber, 1, 1) = 'A' THEN 'Anekal'
+									 WHEN SUBSTRING(coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+									 ELSE '' END AS epalocation,
+								CAST((SELECT vdescription FROM product_tblmatdescription WHERE nmatid = parent.nmatid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+								CAST((SELECT gradename FROM product_material_grades WHERE gradeid = parent.materialgradeid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+								fthickness,
+								tdc_no,
+								CAST((SELECT classification_name FROM product_packet_classification WHERE classification_id = child.packet_classification_id) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS classification_tag,
+								CAST((SELECT tag_name FROM product_enduser_tags WHERE tag_id = child.enduser_tag_id) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+								CASE WHEN actualwidth > 0 THEN actualwidth ELSE plannedwidth END actualwidth,
+								CASE WHEN child.processid = 2 THEN CAST('coil' AS CHAR) COLLATE utf8mb4_0900_ai_ci
+									 ELSE CAST((CASE WHEN actuallength > 0 THEN actuallength ELSE plannedlength END) AS CHAR) COLLATE utf8mb4_0900_ai_ci
+								END AS actuallength,
+								CASE WHEN actualweight > 0 THEN actualweight ELSE plannedweight END AS actualweight,
+								(SELECT COUNT(DISTINCT inss.instructionid) FROM product_instruction inss
+								  WHERE inss.inwardid = parent.inwardentryid AND inss.status != 4 AND inss.parentgroupid = child.groupid) AS siltcutcnt,
+								CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+								npartyid,
+								CASE WHEN processid IN (1, 3) THEN COALESCE(actualnoofpieces, plannednoofpieces) ELSE 0 END noofpieces
+							FROM product_tblinwardentry parent, product_instruction child
+							WHERE child.isdeleted = 0
+							  AND parent.inwardentryid = child.inwardid
+							  AND parent.vstatus != 4
+							  AND child.status != 4
+
+							UNION
+
+							-- Branch 2: RM rows
+							SELECT
+								CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+								inwardentryid,
+								coilnumber,
+								customerbatchid,
+								CAST(DATEDIFF(curdate(), date_format(parent.updatedon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+								CAST(DATEDIFF(curdate(), date_format(parent.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+								CAST(date_format(parent.updatedon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+								CAST(date_format(parent.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+								batchnumber,
+								CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = parent.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+								batchnumber AS mothercoilno,
+								CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS packet_id,
+								CASE WHEN SUBSTRING(coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+									 WHEN SUBSTRING(coilnumber, 1, 1) = 'A' THEN 'Anekal'
+									 WHEN SUBSTRING(coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+									 ELSE '' END AS epalocation,
+								CAST((SELECT vdescription FROM product_tblmatdescription WHERE nmatid = parent.nmatid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+								CAST((SELECT gradename FROM product_material_grades WHERE gradeid = parent.materialgradeid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+								fthickness,
+								tdc_no,
+								CAST('RM' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS classification_tag,
+								CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+								fwidth actualwidth,
+								CAST(flength AS CHAR) COLLATE utf8mb4_0900_ai_ci AS actuallength,
+								fquantity AS actualweight,
+								0 AS siltcutcnt,
+								CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+								npartyid,
+								0 noofpieces
+							FROM product_tblinwardentry parent
+							WHERE vstatus = 1
+						) s
+						WHERE CASE WHEN siltcutcnt > 0 THEN 1 = 2 ELSE 1 = 1 END
+					),
+
+					-- total weight of the packet rows per coil
+					used AS (
+						SELECT inwardentryid, SUM(actualweight) AS used_weight
+						FROM base
+						WHERE packet_id <> ''            -- packet rows only, not the full-coil RM row
+						GROUP BY inwardentryid
+					),
+
+					-- one balance row per coil: in_stock_weight - used weight
+					bal AS (
+						SELECT
+							CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+							p.inwardentryid,
+							p.coilnumber,
+							p.customerbatchid,
+							CAST(DATEDIFF(curdate(), date_format(p.updatedon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+							CAST(DATEDIFF(curdate(), date_format(p.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+							CAST(date_format(p.updatedon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+							CAST(date_format(p.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+							p.batchnumber,
+							CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = p.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+							p.batchnumber AS mothercoilno,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS packet_id,
+							CASE WHEN SUBSTRING(p.coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+								 WHEN SUBSTRING(p.coilnumber, 1, 1) = 'A' THEN 'Anekal'
+								 WHEN SUBSTRING(p.coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+								 ELSE '' END AS epalocation,
+							CAST((SELECT vdescription FROM product_tblmatdescription WHERE nmatid = p.nmatid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+							CAST((SELECT gradename FROM product_material_grades WHERE gradeid = p.materialgradeid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+							p.fthickness,
+							p.tdc_no,
+							CAST('RM Coil Balance Weight' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS classification_tag,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+							p.fwidth AS actualwidth,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS actuallength,
+							(p.in_stock_weight - u.used_weight) AS actualweight,
+							0 AS siltcutcnt,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+							p.npartyid,
+							0 AS noofpieces,
+							1 AS sort_order
+						FROM product_tblinwardentry p
+						JOIN used u ON u.inwardentryid = p.inwardentryid
+						-- WHERE (p.in_stock_weight - u.used_weight) <> 0   -- uncomment to hide zero-balance rows
+					),
+
+					allrows AS (
+						SELECT * FROM base
+						UNION ALL
+						SELECT * FROM bal
+					)
+
+					SELECT ROW_NUMBER() OVER (ORDER BY inwardentryid DESC, sort_order, packet_id) AS id,
+						   inwardentryid,
+						   coilnumber,
+						   curdate() AS currentdate,
+						   finishingdate, coilinwarddate,
+						   'ASPEN' AS epaname,
+						   epalocation,
+						   coilage, fgage,
+						   CASE WHEN classification_tag = 'FG' THEN 'FG'
+								WHEN classification_tag = '001 - FG PRIME' THEN 'FG'
+								WHEN classification_tag = '401 - WIP(FG)' THEN 'WIP'
+								WHEN classification_tag = '402 - WIP(EDGETRIM)' THEN 'WIP'
+								WHEN classification_tag = '403 - WIP(CUTENDS)' THEN 'WIP'
+								WHEN classification_tag = '404 - WIP SFG (CTL PENDING)' THEN 'WIP'
+								WHEN classification_tag = '405 - WIP PACKING' THEN 'WIP'
+								WHEN classification_tag = '406 - WIP - QCH(RM DEFECT)' THEN 'WIP'
+								WHEN classification_tag = '407 - WIP - QCH(PROCESS DEFECT)' THEN 'WIP'
+								WHEN classification_tag = '408 - WIP - QCH(PLANNING DEFECT)' THEN 'WIP'
+								WHEN classification_tag = '301 - SLITTING CUTENDS' THEN 'Mixed Scrap'
+								WHEN classification_tag = '303 - WCTL CUTENDS' THEN 'Mixed Scrap'
+								WHEN classification_tag = '304 - TAIL END FULL SHEET/NCO' THEN 'Mixed Scrap'
+								WHEN classification_tag = '302 - NCTL CUTENDS' THEN 'Mixed Scrap'
+								WHEN classification_tag = '305 - EDGETRIM' THEN 'Mixed Scrap'
+								WHEN classification_tag = '306 - ASSORTED COIL' THEN 'Mixed Scrap'
+								WHEN classification_tag = 'RM' THEN 'RM Coil'
+								WHEN classification_tag = 'RM (WIP)' THEN classification_tag
+								WHEN classification_tag = 'WIP(SFCP)' THEN classification_tag
+								WHEN classification_tag = 'RM Coil Balance Weight' THEN classification_tag
+								WHEN classification_tag IS NOT NULL THEN 'Quality Issue'
+								ELSE classification_tag END classification_tag,
+						   materialdesc,
+						   endusertagname,
+						   batchnumber AS parentbatch,
+						   customerbatchid AS epainputbatch,
+						   packet_id,
+						   materialgrade,
+						   ROUND(fthickness, 2) fthickness,
+						   tdc_no,
+						   ROUND(actualwidth, 2) actualwidth,
+						   ROUND(actuallength, 2) actuallength,
+						   CASE WHEN classification_tag = 'FG' THEN ''
+								WHEN classification_tag = '001 - FG PRIME' THEN ''
+								WHEN classification_tag = '401 - WIP(FG)' THEN 'WIP(FG)'
+								WHEN classification_tag = '402 - WIP(EDGETRIM)' THEN 'WIP(EDGETRIM)'
+								WHEN classification_tag = '403 - WIP(CUTENDS)' THEN 'WIP(CUTENDS)'
+								WHEN classification_tag = '404 - WIP SFG (CTL PENDING)' THEN 'WIP SFG (CTL PENDING)'
+								WHEN classification_tag = '405 - WIP PACKING' THEN 'WIP PACKING'
+								WHEN classification_tag = '406 - WIP - QCH(RM DEFECT)' THEN 'WIP - QCH(RM DEFECT)'
+								WHEN classification_tag = '407 - WIP - QCH(PROCESS DEFECT)' THEN 'WIP - QCH(PROCESS DEFECT)'
+								WHEN classification_tag = '408 - WIP - QCH(PLANNING DEFECT)' THEN 'WIP - QCH(PLANNING DEFECT)'
+								WHEN classification_tag = 'RM' THEN ''
+								WHEN classification_tag = 'RM (WIP)' THEN ''
+								WHEN classification_tag = 'WIP(SFCP)' THEN ''
+								WHEN classification_tag = 'RM Coil Balance Weight' THEN ''
+								WHEN classification_tag IS NOT NULL THEN classification_tag
+								ELSE classification_tag END quality,
+						   ROUND((actualweight / 1000), 3) netweight,
+						   '' clubbedbundleno,
+						   npartyid AS party_id,
+						   noofpieces
+					FROM allrows
+					-- WHERE coilnumber = 'A44536'      -- to test with your sample coil
+					ORDER BY inwardentryid DESC, sort_order, packet_id;
+
+
+
+
+
+		OLD ============
+					
+					CREATE or replace VIEW stock_details_report_vw_old AS						
+						SELECT ROW_NUMBER() OVER (ORDER BY packet_id) AS id,
+						   inwardentryid,
+						   coilnumber,
+						   curdate() AS currentdate,
+						   finishingdate,coilinwarddate,
+						   'ASPEN' AS epaname,
+						   epalocation,
+						   coilage,fgage,
+						   CASE WHEN classification_tag = 'FG' THEN 'FG'
+								WHEN classification_tag = '001 - FG PRIME' THEN 'FG'
+								WHEN classification_tag = '401 - WIP(FG)' THEN 'WIP'
+								WHEN classification_tag = '402 - WIP(EDGETRIM)' THEN 'WIP'
+								WHEN classification_tag = '403 - WIP(CUTENDS)' THEN 'WIP'
+								WHEN classification_tag = '404 - WIP SFG (CTL PENDING)' THEN 'WIP'
+								WHEN classification_tag = '405 - WIP PACKING' THEN 'WIP'
+								WHEN classification_tag = '406 - WIP - QCH(RM DEFECT)' THEN 'WIP'
+								WHEN classification_tag = '407 - WIP - QCH(PROCESS DEFECT)' THEN 'WIP'
+								WHEN classification_tag = '408 - WIP - QCH(PLANNING DEFECT)' THEN 'WIP'
+								WHEN classification_tag = '301 - SLITTING CUTENDS' THEN 'Mixed Scrap'
+								WHEN classification_tag = '303 - WCTL CUTENDS' THEN 'Mixed Scrap'
+								WHEN classification_tag = '304 - TAIL END FULL SHEET/NCO' THEN 'Mixed Scrap'
+								WHEN classification_tag = '302 - NCTL CUTENDS' THEN 'Mixed Scrap'
+								WHEN classification_tag = '305 - EDGETRIM' THEN 'Mixed Scrap'
+								WHEN classification_tag = '306 - ASSORTED COIL' THEN 'Mixed Scrap'	
+								WHEN classification_tag = 'RM' THEN 'RM Coil'
+								WHEN classification_tag = 'RM (WIP)' THEN classification_tag
+								WHEN classification_tag = 'WIP(SFCP)' THEN classification_tag
+								WHEN classification_tag = 'RM Coil Balance Weight' THEN classification_tag
+								WHEN classification_tag IS NOT NULL THEN 'Quality Issue'
+								ELSE classification_tag END classification_tag,
+						   materialdesc,
+						   endusertagname,
+						   batchnumber AS parentbatch,
+						   customerbatchid AS epainputbatch,
+						   packet_id,
+						   materialgrade,
+						   ROUND(fthickness, 2) fthickness,
+						   tdc_no,
+						   ROUND(actualwidth, 2) actualwidth,
+						   ROUND(actuallength, 2) actuallength,
+						   CASE WHEN classification_tag = 'FG' THEN ''
+								WHEN classification_tag = '001 - FG PRIME' THEN ''
+								WHEN classification_tag = '401 - WIP(FG)' THEN 'WIP(FG)'
+								WHEN classification_tag = '402 - WIP(EDGETRIM)' THEN 'WIP(EDGETRIM)'
+								WHEN classification_tag = '403 - WIP(CUTENDS)' THEN 'WIP(CUTENDS)'
+								WHEN classification_tag = '404 - WIP SFG (CTL PENDING)' THEN 'WIP SFG (CTL PENDING)'
+								WHEN classification_tag = '405 - WIP PACKING' THEN 'WIP PACKING'
+								WHEN classification_tag = '406 - WIP - QCH(RM DEFECT)' THEN 'WIP - QCH(RM DEFECT)'
+								WHEN classification_tag = '407 - WIP - QCH(PROCESS DEFECT)' THEN 'WIP - QCH(PROCESS DEFECT)'
+								WHEN classification_tag = '408 - WIP - QCH(PLANNING DEFECT)' THEN 'WIP - QCH(PLANNING DEFECT)'
+								WHEN classification_tag = 'RM' THEN ''
+								WHEN classification_tag = 'RM (WIP)' THEN ''
+								WHEN classification_tag = 'WIP(SFCP)' THEN ''
+								WHEN classification_tag = 'RM Coil Balance Weight' THEN ''
+								WHEN classification_tag IS NOT NULL THEN classification_tag
+								ELSE classification_tag END quality,
+						   ROUND((actualweight / 1000), 3) netweight,
+						   '' clubbedbundleno,
+						   npartyid AS party_id,
+						   noofpieces
+					FROM (
+
+						-- Branch 1: instruction-level rows
+						SELECT
+							CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+							inwardentryid,
+							coilnumber,
+							customerbatchid,
+							CAST(DATEDIFF(curdate(), date_format(child.updatedon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+							CAST(DATEDIFF(curdate(), date_format(parent.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+							CAST(date_format(child.updatedon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+							CAST(date_format(parent.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+							batchnumber,
+							CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = parent.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+							batchnumber AS mothercoilno,
+							CAST(instructionid AS CHAR) COLLATE utf8mb4_0900_ai_ci AS packet_id,
+							CASE WHEN SUBSTRING(coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+								 WHEN SUBSTRING(coilnumber, 1, 1) = 'A' THEN 'Anekal'
+								 WHEN SUBSTRING(coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+								 ELSE '' END AS epalocation,
+							CAST((SELECT vdescription FROM product_tblmatdescription WHERE nmatid = parent.nmatid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+							CAST((SELECT gradename FROM product_material_grades WHERE gradeid = parent.materialgradeid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+							fthickness,
+							tdc_no,
+							CAST((SELECT classification_name FROM product_packet_classification WHERE classification_id = child.packet_classification_id) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS classification_tag,
+							CAST((SELECT tag_name FROM product_enduser_tags WHERE tag_id = child.enduser_tag_id) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+							CASE WHEN actualwidth > 0 THEN actualwidth ELSE plannedwidth END actualwidth,
+							CASE WHEN child.processid = 2 THEN CAST('coil' AS CHAR) COLLATE utf8mb4_0900_ai_ci
+								 ELSE CAST((CASE WHEN actuallength > 0 THEN actuallength ELSE plannedlength END) AS CHAR) COLLATE utf8mb4_0900_ai_ci
+							END AS actuallength,
+							CASE WHEN actualweight > 0 THEN actualweight ELSE plannedweight END AS actualweight,
+							(SELECT COUNT(DISTINCT inss.instructionid) cnt FROM product_instruction inss
+								 WHERE inss.inwardid = parent.inwardentryid AND inss.status != 4 AND inss.parentgroupid = child.groupid) AS siltcutcnt,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+							npartyid,
+							CASE WHEN processid IN (1, 3) THEN COALESCE(actualnoofpieces, plannednoofpieces) ELSE 0 END noofpieces
+						FROM product_tblinwardentry parent, product_instruction child
+						WHERE child.isdeleted = 0
+						  AND parent.inwardentryid = child.inwardid
+						  AND parent.vstatus != 4
+						  AND child.status != 4
+
+						UNION
+
+						-- Branch 2: RM rows
+						SELECT
+							CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+							inwardentryid,
+							coilnumber,
+							customerbatchid,
+							CAST(DATEDIFF(curdate(), date_format(parent.updatedon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+							CAST(DATEDIFF(curdate(), date_format(parent.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+							CAST(date_format(parent.updatedon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+							CAST(date_format(parent.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+							batchnumber,
+							CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = parent.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+							batchnumber AS mothercoilno,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS packet_id,
+							CASE WHEN SUBSTRING(coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+								 WHEN SUBSTRING(coilnumber, 1, 1) = 'A' THEN 'Anekal'
+								 WHEN SUBSTRING(coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+								 ELSE '' END AS epalocation,
+							CAST((SELECT vdescription FROM product_tblmatdescription WHERE nmatid = parent.nmatid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+							CAST((SELECT gradename FROM product_material_grades WHERE gradeid = parent.materialgradeid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+							fthickness,
+							tdc_no,
+							CAST('RM' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS classification_tag,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+							fwidth actualwidth,
+							CAST(flength AS CHAR) COLLATE utf8mb4_0900_ai_ci AS actuallength,
+							fquantity AS actualweight,
+							0 AS siltcutcnt,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+							npartyid,
+							0 noofpieces
+						FROM product_tblinwardentry parent
+						WHERE vstatus = 1
+
+						UNION
+
+						-- Branch 3: Balance weight rows
+						SELECT
+							CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+							inwardentryid,
+							coilnumber,
+							customerbatchid,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+							CAST(DATEDIFF(curdate(), date_format(parent.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+							CAST(date_format(parent.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+							batchnumber,
+							CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = parent.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+							batchnumber AS mothercoilno,
+							CASE WHEN inward_type = 'Sheet' THEN ''
+							 ELSE CAST('Balance_Weight' AS CHAR) END AS packet_id,
+						CASE WHEN SUBSTRING(coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+								 WHEN SUBSTRING(coilnumber, 1, 1) = 'A' THEN 'Anekal'
+								 WHEN SUBSTRING(coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+								 ELSE '' END AS epalocation,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+							fthickness,
+							tdc_no,
+							CASE WHEN inward_type = 'Sheet' THEN 'FG'
+							 ELSE CAST('RM Coil Balance Weight' AS CHAR) END AS classification_tag,
+							CAST((SELECT tag_name FROM product_enduser_tags WHERE tag_id = parent.enduser_tag_id) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+							fwidth actualwidth,
+							CAST(flength AS CHAR) COLLATE utf8mb4_0900_ai_ci AS actuallength,
+							fpresent AS actualweight,
+							0 AS siltcutcnt,
+							CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+							npartyid,
+							0 noofpieces
+						FROM product_tblinwardentry parent
+						WHERE vstatus IN (2, 3) and fpresent>=100
+					) s
+					WHERE 1 = 1
+					  AND CASE WHEN siltcutcnt > 0 THEN 1 = 2 ELSE 1 = 1 END
+					ORDER BY inwardentryid DESC;
+			 
+			 
+			 
+			 
+3. FG REPORT:
+
+		
+		CREATE OR REPLACE VIEW fg_report_vw AS
+		SELECT ROW_NUMBER() OVER (ORDER BY coilnumber) AS id,
+			   coilnumber,
+			   customerbatchid,
+			   processing_plan_date,
+			   finishing_date,
+			   curdate()                                            AS currentdate,
+			   (to_days(curdate()) - to_days(`a`.`finishing_date`)) AS `coilage`,
+			   ''                                                   AS orderid,
+			   material_desc,
+			   batchnumber,
+			   material_grade,
+			   remarks,
+			   packet_id,
+			   thickness,
+			   round(actualwidth, 2)                                AS actualwidth,
+			   round(actuallength, 2)                               AS actuallength,
+			   round(actualweight / 1000, 3)                        AS actualweight,
+			   classification_tag,
+			   enduser_tag_name,
+			   party_id,
+			   noofpieces,
+			   tdc_no,
+			   inward_type,
+              CASE a.location_id WHEN 1 THEN 'UNIT-1'  WHEN 2 THEN 'UNIT-2'  WHEN 3 THEN 'UNIT-3' ELSE ' ' END  as location_name
+		FROM (
+				SELECT inwardentryid,
+					   coilnumber,
+					   customerbatchid,
+					   date_format(child.updatedon, '%Y-%m-%d')                     AS finishing_date,
+					   (SELECT vdescription
+						  FROM product_tblmatdescription
+						 WHERE nmatid = parent.nmatid)                              AS material_desc,
+					   (SELECT gradename
+						  FROM product_material_grades
+						 WHERE gradeid = parent.materialgradeid)                    AS material_grade,
+					   tdc_no,
+					   instructionid                                               AS packet_id,
+					   fthickness                                                  AS thickness,
+					   actualwidth,
+					   actuallength,
+					   actualweight,
+					   (SELECT date_format(partt.created_on, '%Y-%m-%d')
+						  FROM product_part_details partt
+						 WHERE partt.id = child.part_details_id)                    AS processing_plan_date,
+					   (SELECT classification_name
+						  FROM product_packet_classification
+						 WHERE classification_id = child.packet_classification_id)  AS classification_tag,
+					   (SELECT tag_name
+						  FROM product_enduser_tags
+						 WHERE tag_id = child.enduser_tag_id)                       AS enduser_tag_name,
+					   parentgroupid,
+					   (SELECT count(DISTINCT inss.instructionid) cnt
+						  FROM product_instruction inss
+						 WHERE inss.inwardid = parent.inwardentryid
+						   AND status != 4
+						   AND inss.parentgroupid = child.groupid)                  AS siltcutcnt,
+					   parent.remarks,
+					   npartyid                                                    AS party_id,
+					   batchnumber,
+					   CASE WHEN processid IN (1, 3)
+							THEN coalesce(actualnoofpieces, plannednoofpieces)
+							ELSE 0
+					   END                                                         AS noofpieces,
+					   inward_type, location_id
+				  FROM product_tblinwardentry parent,
+					   product_instruction     child
+				 WHERE child.status    = 3
+				   AND child.isdeleted = 0
+				   AND parent.inwardentryid = child.inwardid
+
+				UNION
+
+				SELECT parent.inwardentryid,
+					   parent.coilnumber,
+					   parent.customerbatchid,
+					   date_format(parent.updatedon, '%Y-%m-%d')                    AS finishing_date,
+					   (SELECT vdescription
+						  FROM product_tblmatdescription
+						 WHERE nmatid = parent.nmatid)                              AS material_desc,
+					   (SELECT gradename
+						  FROM product_material_grades
+						 WHERE gradeid = parent.materialgradeid)                    AS material_grade,
+					   parent.tdc_no,
+					   parent.inwardentryid                                        AS packet_id,
+					   parent.fthickness                                           AS thickness,
+					   parent.fwidth                                               AS actualwidth,
+					   parent.flength                                              AS actuallength,
+					   parent.grossweight                                          AS actualweight,
+					   date_format(parent.createdon, '%Y-%m-%d')                    AS processing_plan_date,
+					   (SELECT classification_name
+						  FROM product_packet_classification
+						 WHERE classification_id = parent.packet_classification_id) AS classification_tag,
+					   (SELECT tag_name
+						  FROM product_enduser_tags
+						 WHERE tag_id = parent.enduser_tag_id)                      AS enduser_tag_name,
+					   NULL                                                        AS parentgroupid,
+					   0                                                           AS siltcutcnt,
+					   parent.remarks,
+					   parent.npartyid                                             AS party_id,
+					   parent.batchnumber,
+					   coalesce(parent.noofpieces, 0)                              AS noofpieces,
+					   inward_type,location_id
+				  FROM product_tblinwardentry parent
+				 WHERE parent.inward_type = 'Sheet'
+				   AND parent.vstatus     = 3
+				   AND parent.isdeleted   = 0
+			 ) a
+		WHERE CASE WHEN siltcutcnt > 0 THEN 1 = 2 ELSE 1 = 1 END
+		ORDER BY classification_tag DESC,actuallength       DESC;
+		 
+		 
+		  
+				
+		================= new==========
+				CREATE OR REPLACE VIEW fg_report_vw AS					
+					select ROW_NUMBER() OVER(ORDER BY coilnumber) AS id, coilnumber, customerbatchid, processing_plan_date,finishing_date,
+					curdate() as currentdate,					
+					(to_days(curdate()) - to_days(`a`.`finishing_date`)) AS `coilage`,
+					'' as orderid,
+					material_desc,batchnumber,
+					material_grade,remarks,packet_id, thickness, round(actualwidth, 2) as actualwidth, 
+					round(actuallength,2) as actuallength, 
+					round(actualweight/1000,3) actualweight, 
+					classification_tag,  
+					enduser_tag_name,party_id,noofpieces,tdc_no,
+				  CASE a.location_id WHEN 1 THEN 'UNIT-1'  WHEN 2 THEN 'UNIT-2'  WHEN 3 THEN 'UNIT-3' ELSE ' ' END  as location_name
+
+				from ( 
+
+
+
+				
+				SELECT
+					inwardentryid, coilnumber, customerbatchid,
+                    date_format(child.updatedon, '%Y-%m-%d') finishing_date,
+						(select vdescription from product_tblmatdescription where nmatid=parent.nmatid) as  material_desc,
+						(select gradename from product_material_grades where gradeid=parent.materialgradeid) as  material_grade,
+					tdc_no,
+					instructionid packet_id,  fthickness thickness, actualwidth, actuallength, actualweight,
+                     (SELECT date_format(partt.created_on , '%Y-%m-%d') FROM product_part_details partt WHERE partt.id = child.part_details_id) AS processing_plan_date,
+					(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+					(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name, parentgroupid,
+					(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt,
+					parent.remarks,npartyid as party_id, batchnumber,
+                    case when processid in (1,3) then coalesce(actualnoofpieces, plannednoofpieces) else 0 end noofpieces,location_id
+				FROM
+				   product_tblinwardentry parent, product_instruction child 
+				   where child.status=3 and 
+				   child.isdeleted=0 and parent.inwardentryid = child.inwardid
+				   
+				   union
+				   				   
+				   SELECT
+					inwardentryid, coilnumber, customerbatchid,
+                    date_format(child.updatedon, '%Y-%m-%d') finishing_date,
+						(select vdescription from product_tblmatdescription where nmatid=parent.nmatid) as  material_desc,
+						(select gradename from product_material_grades where gradeid=parent.materialgradeid) as  material_grade,
+					tdc_no,
+					instructionid packet_id,  fthickness thickness, actualwidth, actuallength, actualweight,
+                     (SELECT date_format(partt.created_on , '%Y-%m-%d') FROM product_part_details partt WHERE partt.id = child.part_details_id) AS processing_plan_date,
+					(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+					(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name, parentgroupid,
+					(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt,
+					parent.remarks,npartyid as party_id, batchnumber,
+                    case when processid in (1,3) then coalesce(actualnoofpieces, plannednoofpieces) else 0 end noofpieces,location_id
+				FROM
+				   product_tblinwardentry parent
+				   where parent.vstatus=3 and inward_type='Sheet'			   
+				   
+				   ) a  
+				   where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END order by classification_tag desc, actuallength desc;
+					
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+				
+4. WIP REPORT: (IN-PROGRESS)
+
+			CREATE or replace view wip_report_vw AS
+				select ROW_NUMBER() OVER(ORDER BY coilnumber) AS id, coilnumber,customerbatchid, 
+				processing_plan_date, curdate() as currentdate,DATEDIFF( curdate() ,processing_plan_date) coilage, 
+				material_desc, material_grade,
+				  round(fthickness,2) fthickness, round(fwidth,2) fwidth, round(flength,2) flength, 
+				  round(grossweight/1000,3) as net_weight,
+				round(in_stock_weight/1000,3) in_stock_weight, round(WIP_Weight/1000,3) as wip_weight,remarks, packet_id,
+				 round(thickness,2) thickness,  round(plannedwidth,2) planned_width
+				 , round(plannedlength,2) planned_length,  round(plannedweight/1000,3) planned_weight, inward_status,
+				 classification_tag, enduser_tag_name, npartyid as party_id, tdc_no, batchnumber
+				 from
+				(
+				select inwardid, coilnumber,customerbatchid,
+				 processing_plan_date, curdate() as currentdate,DATEDIFF( curdate() ,processing_plan_date) coilage, 
+				material_desc, material_grade,
+				 fthickness,fwidth,flength,grossweight, Unprocessed_Weight,in_stock_weight,inward_status,
+				 packet_id, thickness, plannedwidth,plannedlength, plannedweight, process_status,instruction_status,classification_tag,
+				 enduser_tag_name, actualweight,WIP_Weight, Ready_to_weight,FG_Weight,
+				 siltcutcnt,remarks,npartyid,tdc_no, batchnumber
+				 from
+				(
+				
+				select * from (
+				
+				SELECT            
+				inwardentryid as inwardid, coilnumber, customerbatchid,
+					(select vdescription from product_tblmatdescription where nmatid=parent.nmatid) as  material_desc,
+					(select gradename from product_material_grades where gradeid=parent.materialgradeid) as  material_grade,                
+					 '' fthickness,'' fwidth,'' flength,'' grossweight,'' as Unprocessed_Weight,'' in_stock_weight,'' inward_status,
+					 instructionid packet_id, fthickness thickness, plannedwidth, plannedlength, plannedweight,
+					(select processname from product_process where processid=child.processid) as process_status ,
+					(select statusname from product_status where statusid=child.status) as instruction_status,
+					(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+					(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name,				
+					actualweight,               
+					'' as  WIP_Weight, '' as  Ready_to_weight,'' as FG_Weight, parentgroupid,
+						(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt,
+					'' remarks, npartyid,
+				(SELECT distinct(DATE_FORMAT (instt.createdon ,'%Y-%m-%d')) FROM product_instruction instt where instt.inwardid=parent.inwardentryid order by instt.createdon asc limit 1 ) as processing_plan_date,
+				tdc_no,batchnumber
+
+				FROM
+				   product_tblinwardentry parent, product_instruction child 
+				   where child.status=2 and 
+				   child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status!=4 ) a  where 1=1 AND
+						CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END
+					union
+				   SELECT
+					inwardentryid, coilnumber, customerbatchid,
+					(select vdescription from product_tblmatdescription where nmatid=inwrd.nmatid) as  material_desc,
+					(select gradename from product_material_grades where gradeid=inwrd.materialgradeid) as  material_grade,   
+                    fthickness,fwidth,flength,grossweight, fpresent as Unprocessed_Weight,in_stock_weight,
+					(select statusname from product_status where statusid=vstatus) as inward_status,
+					'' packet_id,
+					'' thickness, '' plannedwidth, '' plannedlength, '' plannedweight,'' process_status,
+					'' as instruction_status,
+					'' as classification_tag , '' enduser_tag_name,'' actualweight,
+					(select sum(plannedweight) from (            
+					SELECT plannedweight,(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt 
+						FROM product_tblinwardentry parent, product_instruction child 
+						where child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status=2 and parent.coilnumber=inwrd.coilnumber) a  
+						where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END  ) as  WIP_Weight,
+					(select sum(plannedweight) from (            
+					SELECT plannedweight,(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt 
+						FROM product_tblinwardentry parent, product_instruction child 
+						where child.isdeleted=0  and parent.inwardentryid = child.inwardid and child.status=3 and parent.coilnumber=inwrd.coilnumber) a  
+						where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END  ) as  Ready_to_weight,
+					 (SELECT sum(actualweight) FROM product_instruction inss where inss.inwardid=inwrd.inwardentryid and status!=4) as FG_Weight, 
+					0 as siltcutcnt,null parentgroupid,remarks, npartyid,
+					(SELECT distinct(DATE_FORMAT (instt.createdon ,'%Y-%m-%d')) FROM product_instruction instt where instt.inwardid=inwrd.inwardentryid order by instt.createdon asc limit 1 ) as processing_plan_date,
+					tdc_no, batchnumber
+
+				FROM
+					product_tblinwardentry inwrd where                
+					vstatus=2 
+					) a  order by inwardid desc, packet_id asc
+
+				) b where 1=1;
+		
+4. wip_report_jswone_vw
+
+		CREATE or replace view wip_report_jswone_vw AS select  ROW_NUMBER() OVER(ORDER BY coilnumber) AS id, packet_id,'' order_id, processing_plan_date, 
+			coilnumber,customerbatchid, '' as orderid,
+				curdate() as currentdate,DATEDIFF( curdate() ,processing_plan_date) coilage, 
+				material_desc, material_grade,
+				  round(fthickness,2) fthickness, round(fwidth,2) fwidth, noofpieces,
+				  round(grossweight,2) as net_weight,round(plannedlength,2) planned_length,  round(plannedweight,2) planned_weight,
+                  round(flength,2) flength, 
+				round(in_stock_weight,2) in_stock_weight, round(WIP_Weight,2) as wip_weight,remarks,
+				 round(thickness,2) thickness,  round(plannedwidth,2) planned_width
+				 ,  inward_status,
+				 classification_tag,npartyid as party_id
+                 from ( SELECT            
+				inwardentryid, coilnumber, customerbatchid,
+					(select product.product_name from jsw_material_master material, jsw_product_master product where product.product_id=material.producttype_id and material.mm_id=parent.mm_id limit 1)  as  material_desc,
+                    (select grade.grade_name from jsw_material_master material, jsw_grade_master grade where grade.grade_id=material.grade_id and material.mm_id=parent.mm_id limit 1)  as  material_grade,
+					fthickness,fwidth,flength,grossweight, fpresent as Unprocessed_Weight,in_stock_weight,
+					(select statusname from product_status where statusid=vstatus) as inward_status,
+					 instructionid packet_id, fthickness thickness, plannedwidth, plannedlength, plannedweight,
+					(select processname from product_process where processid=child.processid) as process_status ,
+					(select statusname from product_status where statusid=child.status) as instruction_status,
+					(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+					(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name,				
+					actualweight,     
+                     case when processid in (1,3) then coalesce(actualnoofpieces, plannednoofpieces) else 0 end noofpieces,
+					'' as  WIP_Weight, '' as  Ready_to_weight,'' as FG_Weight, parentgroupid,
+					(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt,
+					'' remarks, npartyid,
+				(SELECT distinct(DATE_FORMAT (instt.createdon ,'%Y-%m-%d')) FROM product_instruction instt where instt.inwardid=parent.inwardentryid order by instt.createdon asc limit 1 ) as processing_plan_date
+
+				FROM
+				   product_tblinwardentry parent, product_instruction child 
+				   where child.status=2 and 
+				   child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status!=4 ) a  where 1=1 AND
+						CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END;
+						
+5. month_wise_mat_summary_report:
+
+
+
+		select mnth as `Month`,`Material Type`, `Material Grade`, 
+		 (SELECT round(sum(weight),2) FROM month_wise_mat_summary_report vw where vw.nmatid=matId and vw.materialgradid=materialGradeId and vw.processid in (1) and dat = mnth) as `Cutting Weight`,
+		 (SELECT round(sum(weight),2) FROM month_wise_mat_summary_report vw where vw.nmatid=matId and vw.materialgradid=materialGradeId and vw.processid in (2) and dat = mnth) as  `Slititng Weight`,
+		 (SELECT round(sum(weight),2) FROM month_wise_mat_summary_report vw where vw.nmatid=matId and vw.materialgradid=materialGradeId and vw.processid in (3) and dat = mnth) as `Slit and Cut Weight`,
+		 (SELECT round(sum(weight),2) FROM month_wise_mat_summary_report vw where vw.nmatid=matId and vw.materialgradid=materialGradeId and vw.processid in (1,2,3) and dat = mnth) as `Total Processed`,
+         (SELECT round(sum(weight),2) FROM month_wise_mat_summary_report vw where vw.nmatid=matId and vw.materialgradid=materialGradeId and vw.processid in (7) and dat = mnth) as  `Handling (Part)`,
+		 (SELECT round(sum(weight),2) FROM month_wise_mat_summary_report vw where vw.nmatid=matId and vw.materialgradid=materialGradeId and vw.processid in (8) and dat = mnth) as `Handling (Full)`,
+		 (SELECT round(sum(weight),2) FROM month_wise_mat_summary_report vw where vw.nmatid=matId and vw.materialgradid=materialGradeId and vw.processid in (1,2,3,7,8) and dat = mnth) as `Grand Total`
+
+		 from (
+		SELECT	nmatid matId, materialgradeid materialGradeId,
+			(select vdescription from product_tblmatdescription where nmatid=inwrd.nmatid) as  `Material Type`,
+			(select gradename from product_material_grades where gradeid=inwrd.materialgradeid) as  `Material Grade`,  
+			DATE_FORMAT(instr.updatedon,'%M-%Y') as mnth
+		FROM
+			product_tblinwardentry inwrd, 
+			product_instruction instr 
+		where inwrd.inwardentryid=instr.inwardid 
+		 and npartyid=36 and DATE(instr.updatedon) BETWEEN '2022-11-01' AND '2022-11-29'
+		 ) a where 1=1 group by `Material Type`, `Material Grade`, mnth  ;
+				
+				
+				
+				
+				
+				 
+			month_wise_mat_summary_report:
+				CREATE view month_wise_mat_summary_report AS
+				select dat,nmatid, materialgradid,processid, weight from (
+				SELECT DATE_FORMAT(inss.updatedon, '%M-%Y') dat,inww.nmatid, inww.materialgradeid as materialgradid,processid,   
+					ROUND(SUM(actualweight), 2) weight
+				FROM
+					product_instruction inss,
+					product_tblinwardentry inww
+				WHERE
+					inww.inwardentryid = inss.inwardid
+				group by DATE_FORMAT(inss.updatedon, '%M-%Y'),nmatid, materialgradid,processid) a where 1=1;
+							
+
+6. Month wise material type Dispatched Summary
+			 
+			Select `Month`,
+			`Material Type`, 
+			`Material Grade`,
+			(select processname from product_process pp where pp.processid=pid) as `Process Name`,
+			pid  as `Process Id`, 
+			totweight as `Dispatched Qty` from (
+			SELECT DATE_FORMAT(inss.updatedon, '%M-%Y') `Month`,
+			(select vdescription from product_tblmatdescription where nmatid=inww.nmatid) as  `Material Type`,
+			(select gradename from product_material_grades where gradeid=inww.materialgradeid) as `Material Grade`, 
+			processid as pid,   
+			(select sum(totalweight) from product_tbl_delivery_details where deliveryid=inss.deliveryid  ) totweight
+			FROM
+				product_instruction inss,
+				product_tblinwardentry inww
+			WHERE
+				inww.inwardentryid = inss.inwardid    
+				and npartyid=36 and DATE(inss.updatedon) BETWEEN '2022-08-01' AND '2022-09-29'      
+			group by DATE_FORMAT(inss.updatedon, '%M-%Y'),`Material Type`, `Material Grade`,processid) a 
+			where totweight>0 order by `Month`,`Material Type`, `Material Grade`;
+
+
+
+7. Customer Wise Stock Report: 
+
+		select coilnumber, customerbatchid, material_desc, material_grade,
+		fthickness,fwidth,flength,grossweight as net_weight, inward_status,in_stock_weight,Unprocessed_Weight, round(WIP_Weight,2) as WIP_Weight,
+					 Ready_to_weight as ReadyToDeliver_Weight, FG_Weight,
+		packet_id, thickness, plannedwidth,plannedlength, plannedweight, actualweight,process_status,instruction_status,classification_tag,
+		enduser_tag_name from
+		(
+		select inwardid, coilnumber,customerbatchid, material_desc, material_grade,
+		fthickness,fwidth,flength,grossweight, Unprocessed_Weight,in_stock_weight,inward_status,
+		packet_id, thickness, plannedwidth,plannedlength, plannedweight, process_status,instruction_status,classification_tag,
+		enduser_tag_name, actualweight,WIP_Weight, Ready_to_weight,FG_Weight, siltcutcnt,
+					 (select partyname from product_tblpartydetails party where party.npartyid = partyId ) as partyname
+		from
+		(
+				   
+					select * from (
+				   
+					SELECT
+		inwardid, '' coilnumber,'' customerbatchid,'' material_desc,'' material_grade,
+		'' fthickness,'' fwidth,'' flength,'' grossweight,'' as Unprocessed_Weight,'' in_stock_weight,'' inward_status,
+		instructionid packet_id, '' thickness, plannedwidth, plannedlength, plannedweight,
+		(select processname from product_process where processid=child.processid) as process_status ,
+						(select statusname from product_status where statusid=child.status) as instruction_status,
+		(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+		(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name,
+		actualweight,              
+						'' as  WIP_Weight, '' as  Ready_to_weight,'' as FG_Weight,
+		(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt ,
+						parentgroupid, npartyid as partyId
+
+		FROM
+		  product_tblinwardentry parent, product_instruction child
+					   where child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status!=4 ) a  where 1=1 AND
+		CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END
+		 
+		union
+		 
+		  SELECT
+		inwardentryid, coilnumber, customerbatchid,
+		(select vdescription from product_tblmatdescription where nmatid=inwrd.nmatid) as  material_desc,
+		(select gradename from product_material_grades where gradeid=inwrd.materialgradeid) as  material_grade,
+		fthickness,fwidth,flength,grossweight, fpresent as Unprocessed_Weight,in_stock_weight,
+		(select statusname from product_status where statusid=vstatus) as inward_status,
+		'' packet_id,
+		'' thickness, '' plannedwidth, '' plannedlength, '' plannedweight,'' process_status,
+						'' as instruction_status,
+		'' as classification_tag , '' enduser_tag_name,'' actualweight,
+					   
+		(select sum(plannedweight) from (            
+		SELECT plannedweight,(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt
+		FROM product_tblinwardentry parent, product_instruction child
+		where child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status=2 and parent.coilnumber=inwrd.coilnumber) a  
+		where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END  ) as  WIP_Weight,
+
+		(select sum(plannedweight) from (            
+		SELECT plannedweight,(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt
+		FROM product_tblinwardentry parent, product_instruction child
+		where child.isdeleted=0  and parent.inwardentryid = child.inwardid and child.status=3 and parent.coilnumber=inwrd.coilnumber) a  
+		where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END  ) as  Ready_to_weight,
+		(SELECT sum(actualweight) FROM product_instruction inss where inss.inwardid=inwrd.inwardentryid and status!=4) as FG_Weight,
+
+						0 as siltcutcnt,null parentgroupid,npartyid as partyId
+
+		FROM
+		product_tblinwardentry inwrd where vstatus!=4
+		) a  order by inwardid desc, packet_id asc
+
+		) b where 1=1 and upper(partyname)=upper('gautam inc');
+
+
+8. Inward Report
+
+			SELECT
+				customer_name, coilnumber as coilnumber, customerbatchid, received_date, material_desc, fthickness,
+				fwidth, flength, net_weight, customerinvoiceno, customerinvoicedate, material_grade , inward_status
+			FROM aspen.inward_report_vw
+			where party_id=60 and DATE(createdon) BETWEEN '2023-10-01' AND '2023-10-31';
+
+
+		SELECT  id, mnth, 
+			customer_name, coilnumber as coilnumber, customerbatchid, received_date, material_desc, fthickness,
+            fwidth, flength, net_weight,
+			customerinvoiceno, customerinvoicedate, material_grade , inward_status,party_id
+		FROM aspen.inward_report_vw
+			where party_id=110 and mnth=9;
+			
+		 CREATE OR REPLACE VIEW `inward_report_vw` AS			
+			SELECT row_number() OVER (ORDER BY  `inward`.`inwardentryid`)  AS `id`, 
+			(SELECT   `product_tblpartydetails`.`partyname` FROM    `product_tblpartydetails` WHERE (`product_tblpartydetails`.`npartyid` = `inward`.`npartyid`)) AS `customer_name`,
+				`inward`.`coilnumber` AS `coilnumber`,
+				`inward`.`customerbatchid` AS `customerbatchid`,
+				`inward`.`batchnumber` AS `mother_coil_no`,
+				DATE_FORMAT(`inward`.`dreceiveddate`, '%d-%m-%Y') AS `received_date`,
+				(CASE WHEN (`inward`.`remarks` = 'undefined') THEN ' '  ELSE `inward`.`remarks`
+				END) AS `remarks`,
+				ROUND(`inward`.`fthickness`, 2) AS `fthickness`,testcertificatenumber,
+				ROUND(`inward`.`fwidth`, 2) AS `fwidth`,
+				ROUND(`inward`.`flength`, 2) AS `flength`,
+				ROUND(`inward`.`fquantity`, 2) AS `net_weight`,
+				`inward`.`customerinvoiceno` AS `customerinvoiceno`,
+				DATE_FORMAT(`inward`.`dinvoicedate`, '%d-%m-%Y') AS `customerinvoicedate`,
+				vlorryno,
+				tdc_no,
+				 (select `product_material_grades`.`gradename` from `product_material_grades` where (`product_material_grades`.`gradeid` = `inward`.`materialgradeid`))  AS `material_grade`,
+				 (select `product_tblmatdescription`.`vdescription` from `product_tblmatdescription`  where (`product_tblmatdescription`.`nmatid` = `inward`.`nmatid`)) AS `material_desc`,
+ 		        (SELECT  `stts`.`statusname` FROM `product_status` `stts`  WHERE (`stts`.`statusid` = `inward`.`vstatus`)) AS inward_status,
+				`inward`.`dreceiveddate` AS `createdon`,vlorryno as vehicleno,
+				`inward`.`npartyid` AS party_id, MONTH(`inward`.`dreceiveddate`) mnth, YEAR( `inward`.`dreceiveddate`) yer
+			FROM
+				`product_tblinwardentry` `inward`
+			where `inward`.coilnumber ='A44536'
+			ORDER BY `inward`.`inwardentryid` DESC;
+			
+	
+9.  Outward report	
+	
+		
+		CREATE OR REPLACE VIEW `outward_report_vw` AS
+		SELECT 	row_number() OVER (ORDER BY aspendcno, rate )  AS `id`,	 
+		 aspendcno, customername,sapinvoiceno, sapinvoicedate, materialdesc,processname, 
+		  tdc_no, 
+		  `material_grade`,
+		 `material_desc`,
+		  mnth,vehicleno,
+		 yer, party_id,  
+         ROUND(sum(qty), 3) as qty, 
+         rate,
+         sum(totalprice) Subtotal,         
+         ROUND(sum(totalprice) , 2) totalprice,
+		 ROUND(sum(totalprice) * 0.09, 2) AS cgst,
+		 ROUND(sum(totalprice) * 0.09, 2) AS sgst,
+		 ROUND(sum(totalprice) * 1.18, 2) AS gross_total
+		FROM (
+			SELECT	
+				dc.deliveryid AS aspendcno,
+				dc.deliveryid AS deliveryid,
+				ins.processid,
+				inw.customerbatchid AS customerbatchid,
+				ins.remarks AS sapinvoiceno,
+				DATE_FORMAT(dc.createdon, '%d-%m-%Y') AS sapinvoicedate,
+				inw.tdc_no,
+				(select `product_material_grades`.`gradename` from `product_material_grades` where (`product_material_grades`.`gradeid` = `inw`.`materialgradeid`))  AS `material_grade`,
+				(select `product_tblmatdescription`.`vdescription` from `product_tblmatdescription`  where (`product_tblmatdescription`.`nmatid` = `inw`.`nmatid`)) AS `material_desc`,
+				dc.vehicleno AS vehicleno,
+			  CONCAT(
+				inw.fthickness, ' * ',
+				ins.actualwidth, ' * ',
+				CASE
+					WHEN LENGTH(IFNULL(ins.actuallength, ins.plannedlength)) >= 6 THEN 'COIL'
+					ELSE IFNULL(ins.actuallength, ins.plannedlength)
+				END ) AS materialdesc,
+				MONTH(dc.createdon) AS mnth,
+				YEAR(dc.createdon) AS yer,
+				dc.createdon AS createdon,
+				inw.npartyid AS party_id,
+				(
+					SELECT processname
+					FROM product_process
+					WHERE processid = ins.processid
+				) AS processname,
+				(
+					SELECT tag_name
+					FROM product_enduser_tags
+					WHERE tag_id = ins.enduser_tag_id
+				) AS customername,
+				ROUND(
+					CAST(
+						COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(price_details, '$.actualWeight')), 'null'), 0)
+						AS DECIMAL(15,3)
+					) / 1000,
+				3) AS qty, 
+				CAST(
+					COALESCE(
+						NULLIF(
+							JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.rate')),
+							'null'
+						),
+						0
+					) AS DECIMAL(15,2)
+				) AS rate,
+		       CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.totalPrice')),	'null'),0) AS DECIMAL(15,2)) AS totalprice,
+				(
+					SELECT COUNT(DISTINCT inss.instructionid)
+					FROM product_instruction inss
+					WHERE inss.inwardid = inw.inwardentryid
+					  AND inss.status != 4
+					  AND inss.parentgroupid = ins.groupid
+				) AS siltcutcnt
+			FROM product_instruction ins
+			INNER JOIN product_tblinwardentry inw
+				ON ins.inwardid = inw.inwardentryid
+			INNER JOIN product_tbl_delivery_details dc
+				ON ins.deliveryid = dc.deliveryid
+			WHERE -- dc.deliveryid=48450 and  
+			ins.isdeleted = 0
+		) a
+		WHERE siltcutcnt = 0
+		group by aspendcno, deliveryid, processid, sapinvoiceno, sapinvoicedate, tdc_no, vehicleno, mnth,
+		yer, party_id, processname, customername 
+		;
+
+
+10. stock_summary_report_vw:
+
+			FG 				==> FG, CUT ENDS,EDGE TRIM
+			WIP 			==> WIP
+			Quality Defect 	==> RED FLAGGED
+
+		CREATE or replace VIEW `stock_summary_report_vw` AS		
+			SELECT 
+				id, stock.inwardid,coilnumber, customerbatchid, material_desc as materialdesc, material_grade as materialgrade, coilage,fthickness,
+				fwidth, flength, net_weight as netweight, in_stock_weight as instockweight, stock.batchnumber,  tdc_no,
+				(SELECT round(sum(`actualweight`), 2) FROM fg_report_vw where customerbatchid= stock.customerBatchId) as fgqty,  
+			    ( select sum(FG_Weight) from stock_summary_report_child_vw where customerBatchId= stock.customerBatchId and packet_classification_id=1) as `fgclassification`,
+			    ( select sum(FG_Weight) from stock_summary_report_child_vw where customerBatchId= stock.customerBatchId and packet_classification_id=2) as `edgetrimclassification`,
+			    ( select sum(FG_Weight) from stock_summary_report_child_vw where customerBatchId= stock.customerBatchId and packet_classification_id=3) as `qualitydefects`,
+			    ( select sum(FG_Weight) from stock_summary_report_child_vw where customerBatchId= stock.customerBatchId and packet_classification_id=4) as `cutendsclassification`,
+			    ( select sum(FG_Weight) from stock_summary_report_child_vw where customerBatchId= stock.customerBatchId and packet_classification_id=5) as `othersclassification`,
+			    ( select sum(FG_Weight) from stock_summary_report_child_vw where customerBatchId= stock.customerBatchId and packet_classification_id=6) as `wipclassification`,
+			    ( select sum(FG_Weight) from stock_summary_report_child_vw where customerBatchId= stock.customerBatchId and packet_classification_id is null ) as `blankclassification`,
+				 unprocessed_weight as unprocessedweight,
+				(SELECT sum(wip_weight) FROM wip_report_vw where customerbatchid=  stock.customerBatchId) as wipqty,                
+				(select FG_Weight from (SELECT round(sum(actualweight),2) as FG_Weight,   
+					(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt 
+				FROM product_tblinwardentry parent, product_instruction child 
+				where child.isdeleted=0 and parent.inwardentryid = child.inwardid and
+                   parent.inwardentryid=stock.inwardid and child.status=4 ) a where CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END) as dispatchedweight,  
+				inward_status as inwardstatus,
+				party_id as partyid, remarks    
+			  FROM
+				stock_report_vw stock 
+			  where 1=1;
+
+
+			CREATE VIEW `stock_summary_report_child_vw` AS	 
+				select inwardid, coilnumber, customerbatchid, classification_tag, FG_Weight , packet_classification_id
+			from (            
+				SELECT
+					inwardid,  coilnumber, customerbatchid,child.packet_classification_id, 				
+					(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+					round(actualweight,2) as FG_Weight,   
+					(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt 
+				FROM
+				   product_tblinwardentry parent, product_instruction child 
+				   where child.status=3 and child.isdeleted=0 and parent.inwardentryid = child.inwardid ) a 
+				   where CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END
+				   and 1=1   ;
+				   
+				   
+			select * from  `stock_summary_report_child_vw` where  customerBatchId='TSA3907';
+
+9. Received Report (RM)
+
+		selecT * from received_report_vw where party_id=36;
+
+		CREATE or replace VIEW `received_report_vw` AS
+		select ROW_NUMBER() OVER(ORDER BY coil_number) AS id,  `coil_number`,
+				`customer_batch_id`, `received_date`,   
+                curdate() as currentdate,DATEDIFF( curdate() , received_date) coilage,	
+				`description`, `fthickness`, `fwidth`,`flength`, `net_weight`,
+				`cust_inv_no`, parentcoilnumber, `cust_inv_date`, `Material_Grade`, `inward_status`,
+                remarks,  `created_on`, `party_id`,tdc_no          
+		from (
+			SELECT inwardentryid, `inward`.`coilnumber` AS `coil_number`,
+				`inward`.`customerbatchid` AS `customer_batch_id`,
+				DATE_FORMAT(`inward`.`dreceiveddate`, '%Y-%m-%d') AS `received_date`,   
+				(select vdescription from product_tblmatdescription aa where aa.nmatid=inward.nmatid) as  `description`,                
+				ROUND(`inward`.`fthickness`, 2) AS `fthickness`,
+				ROUND(`inward`.`fwidth`, 2) AS `fwidth`,
+				ROUND(`inward`.`flength`, 2) AS `flength`,
+				ROUND(`inward`.fquantity/1000,3)  AS `net_weight`,
+				`inward`.`customerinvoiceno` AS `cust_inv_no`,
+				batchnumber parentcoilnumber,
+				DATE_FORMAT(`inward`.`dinvoicedate`, '%d-%m-%Y') AS `cust_inv_date`,
+				(SELECT `product_material_grades`.`gradename` FROM   `product_material_grades` WHERE  (`product_material_grades`.`gradeid` = `inward`.`materialgradeid`)) AS `Material_Grade`,
+				(SELECT  `stts`.`statusname` FROM `product_status` `stts`    WHERE (`stts`.`statusid` = `inward`.`vstatus`)) AS `inward_status`,
+				 `inward`.remarks, `inward`.`createdon` AS `created_on`,
+				`inward`.`npartyid` AS `party_id`, tdc_no
+			FROM
+				`product_tblinwardentry` `inward`
+			where vstatus=1
+			) a where 1=1  ORDER BY inwardentryid DESC;
+				   
+				   
+10. Label PRINT
+
+		CREATE or replace view label_print_vw AS select * from (            
+			 SELECT            
+					inwardentryid as inwardentryid, coilnumber, customerbatchid,
+					(SELECT aaa.partyname FROM product_tblpartydetails aaa   WHERE aaa.npartyid = parent.npartyid) partyname,
+					DATE_FORMAT(instructiondate, '%d/%m/%Y') `instructiondate`,   
+                        (select product_name from jsw_material_master material, jsw_product_master product where product.product_id=material.producttype_id and material.mm_id=parent.mm_id limit 1 )  as  material_desc,
+                        (select grade_name from jsw_material_master material, jsw_grade_master product where product.grade_id=material.grade_id and material.mm_id=parent.mm_id limit 1)  as  material_grade,
+					 instructionid packet_id, fthickness, plannedwidth, plannedlength, plannedweight,                 
+						 actualwidth, actuallength, actualweight,
+						(select processname from product_process where processid=child.processid) as process_status ,
+						(select statusname from product_status where statusid=child.status) as instruction_status,
+						(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+						(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name,				
+						parentgroupid,plannednoofpieces,actualnoofpieces,
+						(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt,
+						(SELECT part_details_id from product_part_details partt where partt.id  = child.part_details_id) as part_details_id,
+						child.status as stts, parent.parentcoilnumber, child.processid, child.is_slit_and_cut,parent.batchnumber,
+						DATE_FORMAT(child.updatedon, '%d/%m/%Y') `finishdate`						
+					FROM
+					   product_tblinwardentry parent, 
+					   product_instruction child 
+					   where 					 
+					   child.isdeleted=0 and parent.inwardentryid = child.inwardid and child.status!=4 ) a  
+					   where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END;
+
+
+11.	 Processing Report:		
+
+
+		   SELECT    
+				coilnumber, customerbatchid, customer_name, process_name,
+				material_desc, material_grade, processdate, packet_id, packet_thickness, packet_width, 
+				packet_length, finishing_weight, finishing_date, enduser_tag_name 
+			FROM
+				processing_report_vw
+			WHERE
+				party_id = 36
+					AND DATE(createdon) BETWEEN '2024-02-01' AND '2024-02-29'
+			ORDER BY inwardentryid DESC;
+
+
+		 CREATE VIEW processing_report_vw AS select ROW_NUMBER() OVER(ORDER BY coilnumber) AS id, inwardentryid, 
+				coilnumber, customerbatchid, customer_name,process_name,
+				material_desc,material_grade,processdate,             
+				packet_id,thickness packet_thickness, round(actualwidth, 2) as packet_width, 
+				round(actuallength,2) as packet_length, 
+				round(actualweight,2) finishing_weight, finishing_date, 
+				enduser_tag_name,party_id,createdon,mnth, yer, statusname
+			from (            
+            SELECT
+				inwardentryid, coilnumber, customerbatchid,date_format(child.updatedon,'%d-%m-%Y') finishing_date,               
+				(select vdescription from product_tblmatdescription where nmatid=parent.nmatid) as material_desc,
+				(select gradename from product_material_grades where gradeid=parent.materialgradeid) as material_grade,				
+				(select partyname from product_tblpartydetails party where party.npartyid = parent.npartyid) as customer_name,
+                (select processname from product_process where processid=child.processid) as process_name,
+				instructionid packet_id,  fthickness thickness, actualwidth, actuallength, actualweight,
+				(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+				(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name, parentgroupid,
+				(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt,
+				npartyid as party_id, DATE_FORMAT(instructiondate, '%d/%m/%Y') processdate,
+                child.updatedon createdon, MONTH( child.updatedon) mnth, YEAR( child.updatedon) yer, 
+				(select statusname from product_status stts where stts.statusid=child.status) as statusname 
+			FROM
+			   product_tblinwardentry parent, product_instruction child 
+               where 
+			  processid in (1,2,3,4,5,6) and 
+               child.isdeleted=0 and parent.inwardentryid = child.inwardid) a  
+               where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END 
+               order by inwardentryid desc;
+			   
+12.	 Processing and Finishing Report:		
+
+
+	FINISHING REPORT : 
+		   SELECT    
+				coilnumber, customerbatchid, customer_name, process_name,
+				material_desc, material_grade, processdate, packet_id, packet_thickness, packet_width, 
+				packet_length, finishing_weight, finish_date, enduser_tag_name 
+			FROM
+				process_finish_report_vw
+			WHERE
+				party_id = 36
+					AND DATE(finishing_date) BETWEEN '2024-01-01' AND '2024-01-31'
+			ORDER BY inwardentryid DESC;
+
+	PROCESSING REPORT : 
+		   SELECT    
+				coilnumber, customerbatchid, customer_name, process_name,
+				material_desc, material_grade, processdate, packet_id, packet_thickness, packet_width, 
+				packet_length, finishing_weight, finish_date, enduser_tag_name 
+			FROM
+				process_finish_report_vw
+			WHERE
+				party_id = 36
+					AND DATE(processing_date) BETWEEN '2024-01-01' AND '2024-01-31'
+			ORDER BY inwardentryid DESC;
+
+
+
+		 CREATE VIEW process_finish_report_vw AS select ROW_NUMBER() OVER(ORDER BY coilnumber) AS id, inwardentryid, 
+				coilnumber, customerbatchid, customer_name,process_name,
+				material_desc,material_grade,processdate,             
+				packet_id,thickness packet_thickness, round(actualwidth, 2) as packet_width, 
+				round(actuallength,2) as packet_length, 
+				round(actualweight,2) finishing_weight, finish_date, finishing_date, processing_date,
+				enduser_tag_name,party_id, finishmonth, finishyear, processmonth, processyear, statusname
+			from (            
+            SELECT
+				inwardentryid, coilnumber, customerbatchid,date_format(child.updatedon,'%d-%m-%Y') finish_date,               
+				(select vdescription from product_tblmatdescription where nmatid=parent.nmatid) as material_desc,
+				(select gradename from product_material_grades where gradeid=parent.materialgradeid) as material_grade,				
+				(select partyname from product_tblpartydetails party where party.npartyid = parent.npartyid) as customer_name,
+                (select processname from product_process where processid=child.processid) as process_name,
+				instructionid packet_id,  fthickness thickness, actualwidth, actuallength, actualweight,
+				(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as classification_tag,
+				(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as enduser_tag_name, parentgroupid,
+				(SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid and inss.parentgroupid=child.groupid) as siltcutcnt,
+				npartyid as party_id, DATE_FORMAT(instructiondate, '%d/%m/%Y') processdate,
+                child.instructiondate processing_date, 
+                child.updatedon finishing_date, 				
+				MONTH( child.updatedon) finishmonth, YEAR( child.updatedon) finishyear, 
+				MONTH( child.instructiondate) processmonth, YEAR( child.instructiondate) processyear, 
+				(select statusname from product_status stts where stts.statusid=child.status) as statusname 
+			FROM
+			   product_tblinwardentry parent, product_instruction child 
+               where 
+			  processid in (1,2,3,4,5,6) and 
+               child.isdeleted=0 and parent.inwardentryid = child.inwardid) a  
+               where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END 
+               order by inwardentryid desc;
+			   
+
+13. Billing Report:
+
+		Billing Report:
+					SELECT 
+						customer_name,inwardid,
+						round( SUM(PROCESSING_CHARGES), 2) as PROCESSING_CHARGES,
+						round( SUM(HANDLING_CHARGES), 2) as HANDLING_CHARGES,
+						round( SUM(basePrice), 2) as BASE_PRICE,
+						round( SUM(PACKING_CHARGES), 2) as PACKING_CHARGES,
+						round(  SUM(LAMINATION_CHARGES), 2) as LAMINATION_CHARGES,
+						round( SUM(ADDITIONAL_CHARGES), 2) as ADDITIONAL_CHARGES,
+						round( SUM(SGST), 2) as SGST,
+						round(  SUM(CGST), 2) as CGST,
+						round( SUM(IGST), 2) as IGST,
+						round( SUM(TOTAL_AMOUNT), 2) as TOTAL_AMOUNT
+					FROM
+						billing_report_vw
+					WHERE
+						DATE(dc_create_date) BETWEEN '2024-03-01' AND '2024-03-11'
+					GROUP BY customer_name,inwardid;
+
+
+		DC Deleted Report:
+		
+					SELECT dc_number,
+						customer_name,
+						round( SUM(PROCESSING_CHARGES), 2) as PROCESSING_CHARGES,
+						round( SUM(HANDLING_CHARGES), 2) as HANDLING_CHARGES,
+						round( SUM(basePrice), 2) as BASE_PRICE,
+						round( SUM(PACKING_CHARGES), 2) as PACKING_CHARGES,
+						round(  SUM(LAMINATION_CHARGES), 2) as LAMINATION_CHARGES,
+						round( SUM(ADDITIONAL_CHARGES), 2) as ADDITIONAL_CHARGES,
+						round( SUM(SGST), 2) as SGST,
+						round(  SUM(CGST), 2) as CGST,
+						round( SUM(IGST), 2) as IGST,
+						round( SUM(TOTAL_AMOUNT), 2) as TOTAL_AMOUNT
+					FROM
+						billing_report_vw
+					WHERE
+					isdeleted=1 and 
+						DATE(dc_create_date) BETWEEN '2024-03-01' AND '2024-04-11'
+					GROUP BY dc_number, customer_name order by dc_number desc;
+
+
+			CREATE or re[lace VIEW billing_report_vw AS 
+				SELECT 
+					ROW_NUMBER() OVER(ORDER BY instructionid) AS id, instructionid,ins.inwardid,processid,
+					(select partyname from product_tblpartydetails party where party.npartyid = inw.npartyid) as customer_name,
+					coilnumber,
+					'0.00' AS PROCESSING_CHARGES,
+					'0.00' AS HANDLING_CHARGES,
+					'0.00' AS SGST,
+					'0.00' AS CGST,
+					'0.00' AS IGST,
+					ifnull(JSON_EXTRACT(price_details, '$.basePrice'),'0.00') AS basePrice,
+					ifnull(JSON_EXTRACT(price_details, '$.packingPrice'),'0.00') AS PACKING_CHARGES,
+					ifnull(JSON_EXTRACT(price_details, '$.laminationCharges'),'0.00') AS LAMINATION_CHARGES,
+					ifnull(JSON_EXTRACT(price_details, '$.additionalPrice'),'0.00') AS ADDITIONAL_CHARGES,
+					ifnull(JSON_EXTRACT(price_details, '$.totalPrice'),'0.00') AS `TOTAL_AMOUNT` , 
+					dc.createdon as dc_create_date, dc.isdeleted, tally_status, dc.deliveryid as dc_number	
+					
+				FROM
+					product_instruction ins,
+					product_tblinwardentry inw,
+					product_tbl_delivery_details dc
+				WHERE
+					ins.inwardid = inw.inwardentryid and 
+					ins.deliveryid = dc.deliveryid;
+					--	AND DATE(dc.createdon) BETWEEN '2024-03-11' AND '2024-03-11'  AND ins.deliveryid in (16728, 16655);
+					
+					
+14. Yield Loss Ratio 
+ 
+		CREATE OR REPLACE VIEW yield_loss_ratio_view AS	
+			select 
+				(select  DATE_FORMAT( rep.created_on, '%d-%m-%Y')  from quality_inspection_report rep where rep.plan_id = `Plan_No` limit 1) as `PROCESS_DATE`,
+				 `COIL_NO`,`BATCH _NO`, `mothercoilno`,`Plan_No`,material_desc,  material_grade,
+				`THICKNESS`, `COIL_Width`, `COIL_WEIGHT`,`PLAN_WEIGHT`,
+				`TOTAL_FG_WEIGHT`, `SCRAP WIDTH`, `SLITTING SCRAP (KGS)`,
+				`NCTL SCRAP (KGS)`, `TOTAL SCRAP QTY(KGS)`,	`YEILD %`, `YIELD LOSS%`, npartyid as party_id
+			from 
+			(SELECT inward.inwardentryid,
+				 coilnumber as `COIL_NO`,
+				customerbatchid as `BATCH _NO`, 
+				customercoilid as `mothercoilno`,part.part_details_id `Plan_No`,
+				(select vdescription from product_tblmatdescription mate where mate.nmatid=inward.nmatid) as  material_desc,
+				(select gradename from product_material_grades where gradeid=inward.materialgradeid) as  material_grade,
+				fthickness as `THICKNESS`,fwidth as `COIL_Width`, 
+				fquantity `COIL_WEIGHT`,
+				round(sum(plannedweight),2) `PLAN_WEIGHT`,
+				(select round(sum(actualweight),2) from product_instruction instr22  where instr22.part_details_id=part.id and instr22.status=3) as `TOTAL_FG_WEIGHT`,
+				'' as `SCRAP WIDTH`,
+				'' as `SLITTING SCRAP (KGS)`,
+				'' as `NCTL SCRAP (KGS)`,
+				'' as `TOTAL SCRAP QTY(KGS)`,
+				-- planned_yield_loss_ratio as `Planned_YEILD %`,
+				actual_yield_loss_ratio  as `YEILD %`,
+				(100 - actual_yield_loss_ratio) as `YIELD LOSS%` , inward.npartyid
+			FROM
+				product_tblinwardentry inward,
+				product_instruction instr,
+				product_part_details part
+			WHERE
+				inward.inwardentryid = instr.inwardid  AND instr.part_details_id = part.id AND status IN (3 , 4)
+				group by  inwardentryid,  coilnumber , customerbatchid,  customercoilid ,  part.part_details_id
+			order by inward.inwardentryid desc limit 1000 ) a where 1=1 ;
+			
+			
+			Yield Loss Ratio - Updated ONE 
+			
+			
+			CREATE OR REPLACE VIEW yield_loss_ratio_view AS	
+			select 
+				`PROCESS_DATE`, 
+				 `COIL_NO`,processnames,`Plan_No` as 'DocumentID',
+				 `parent_BATCH_NO` ,
+				 `customerbatchid`,`THICKNESS`, 
+				 RM_Width,
+				 exactwidth `Actual_RM_Width`, tdc_no,
+				 material_desc, 
+				 material_grade,
+				 account,
+				`RM_WEIGHT`,
+				`PLANNED_WEIGHT`,
+				`TOTAL_FG_WEIGHT`, 
+				(exactwidth-plannedwidth ) as  `SCRAP WIDTH`, 
+				SLITTING_SCRAP_WEIGHT as `SLITTING SCRAP (KGS)`,
+				NCTL_SCRAP_WEIGHT as `NCTL SCRAP (KGS)`, 
+				(COALESCE(SLITTING_SCRAP_WEIGHT,0) + COALESCE(NCTL_SCRAP_WEIGHT,0)) as `TOTAL SCRAP QTY(KGS)`,
+				`YIELD_PERCENT`, 
+				`YIELD_LOSS_PERCENT`,
+				npartyid as party_id
+			from 
+			(SELECT inward.inwardentryid,
+			DATE_FORMAT( part.created_on, '%d-%m-%Y') PROCESS_DATE,
+				 coilnumber as `COIL_NO`,instru.part_details_id,
+				batchnumber as `BATCH_NO`, 
+				parentcoilnumber as `parent_BATCH_NO`, 
+				customerbatchid as `customerbatchid`, 
+				customercoilid as `mothercoilno`,part.part_details_id `Plan_No`,
+		 	(SELECT jt.value AS exactWidth FROM aspen.quality_inspection_report qir JOIN JSON_TABLE(  qir.template_details,  '$[*]' COLUMNS (   type  VARCHAR(50) PATH '$.type',  value VARCHAR(100) PATH '$.value' ) ) jt
+				WHERE qir.stage_name = 'PRE_PROCESSING' and qir.template_details is not null  AND qir.plan_id =  part.part_details_id  AND jt.type = 'exactWidth' limit 1 ) as exactwidth, 
+			(select vdescription from aspen.product_tblmatdescription mate where mate.nmatid=inward.nmatid) as  material_desc,	
+		 		(select gradename from aspen.product_material_grades where gradeid=inward.materialgradeid) as  material_grade,
+				fthickness as `THICKNESS`,fwidth as `RM_Width`, 
+				fquantity `RM_WEIGHT`,tdc_no,inward.remarks as account,
+				round(sum(plannedweight),2) `PLANNED_WEIGHT`,
+				round(sum(plannedwidth),2) `plannedwidth`,
+				(SELECT GROUP_CONCAT(pp.processname SEPARATOR ', ') FROM aspen.product_process pp WHERE pp.processid = instru.processid ) AS processnames,				
+				(select round(sum(actualweight),2) from aspen.product_instruction instr22  where instr22.part_details_id=part.id and instr22.status=3) as `TOTAL_FG_WEIGHT`,
+				(select round(sum(actualweight),2) from aspen.product_instruction instr22  where instr22.part_details_id=part.id and packet_classification_id=2) as `SLITTING_SCRAP_WEIGHT`,
+				(select round(sum(actualweight),2) from aspen.product_instruction instr22  where instr22.part_details_id=part.id and packet_classification_id=4) as `NCTL_SCRAP_WEIGHT`,
+				actual_yield_loss_ratio  as `YIELD_LOSS_PERCENT` ,
+				(100 - actual_yield_loss_ratio) as `YIELD_PERCENT`,
+				inward.npartyid
+			FROM 
+				aspen.product_tblinwardentry inward,
+				aspen.product_instruction instru,
+				aspen.product_part_details part
+			WHERE 
+			inward.inwardentryid = instru.inwardid  AND instru.part_details_id = part.id AND status IN (3 , 4)
+				group by  inwardentryid,  coilnumber , customerbatchid,  customercoilid ,  part.part_details_id
+			order by inward.inwardentryid desc limit 10000 ) a where 1=1; 
+			
+						
+			
+			
+			SCRAP WIDTH =(Actual_RM_Width)  - (sum of palnned wieght)
+			SLITTING SCRAP (KGS) = (sum of actual weight for egdeTRIM classification)   classificationid=2
+			NCTL SCRAP (KGS) = (sum of actual weight for cut ends classification)
+			WCTL SCRAP (KGS) = (sum of actual weight for wctl cut ends classification) (Add this column next to  NCTL SCRAP )
+			
+			TOTAL SCRAP QTY(KGS) = SLITTING SCRAP (KGS)+ NCTL SCRAP (KGS)+ WCTL SCRAP
+			TOTAL_FG_WEIGHT = total planned weight - total scrap 
+			
+			
+			
+			(SELECT GROUP_CONCAT(DISTINCT pp.processname SEPARATOR ', ') FROM aspen.product_instruction i2 
+			JOIN aspen.product_part_details p3 ON i2.part_details_id = p3.id JOIN aspen.product_process pp ON pp.processid = i2.processid  
+			WHERE p3.part_details_id = part.part_details_id) AS processnames,
+
+			
+						
+====================== Updated query as on 12th Sep 2026
+
+		-- Fixed version of the coil-level yield/scrap report view.
+		-- See notes inline (search for "FIX:") for what changed and why.
+
+		CREATE OR REPLACE VIEW yield_loss_ratio_view AS
+		WITH plan_level AS (
+		SELECT
+				inward.inwardentryid,
+				DATE_FORMAT(part.created_on, '%d-%m-%Y')      AS PROCESS_DATE,
+				DATE(part.created_on)                          AS process_date_raw,
+				inward.coilnumber                               AS COIL_NO,
+				inward.batchnumber                               AS mc_no,
+			   inward.customerbatchid                           AS customerbatchid,
+           MAX(pn.processnames)                              AS processnames,
+           part.part_details_id                              AS plan_no,
+				inward.fthickness                                AS THICKNESS,
+				inward.fwidth                                     AS RM_Width,
+				inward.remarks                                   AS account,
+				inward.tdc_no                                     AS tdc_no,
+				inward.fquantity                                  AS RM_WEIGHT_ROW,
+				(SELECT gradename FROM aspen.product_material_grades WHERE gradeid = inward.materialgradeid) AS material_grade,
+				part.id                                           AS part_pk,
+      			ROUND(MAX(part.target_weight), 3)                AS target_weight_raw,   -- FIX: split PLANNED_WEIGHT's per-part COALESCE into its two raw components -- the fallback now happens once at the group level in the outer query instead of once per part (see note there for why)
+      			ROUND(SUM(instru.plannedweight), 3)              AS plannedweight_raw,
+			 	ROUND(SUM(instru.plannedwidth), 2)               AS plannedwidth,
+				ew.exactwidth                                     AS exactwidth,
+				agg.fg_weight                                     AS fg_weight,            -- FG PRIME
+				agg.slitting_scrap                                AS slitting_scrap,
+				agg.nctl_scrap                                    AS nctl_scrap,
+				agg.wctl_scrap                                    AS wctl_scrap,
+				agg.rm_defect_seconds                             AS rm_defect_seconds,
+				agg.epa_defect_seconds                            AS epa_defect_seconds,
+				agg.physical_size                                 AS physical_size,
+				agg.edgetrim                                      AS edgetrim,   -- FIX: was a bare, unqualified `edgetrim` tacked onto the previous line with no AS — happened to resolve correctly since `agg` is the only joined source with that column name, but that's fragile (breaks or silently resolves elsewhere the moment any other joined source gets a same-named column). Explicit `agg.edgetrim AS edgetrim` now.
+				(select partyname from product_tblpartydetails party where party.npartyid = inward.npartyid) as `Customer name`,
+				inward.npartyid as party_id
+			FROM aspen.product_tblinwardentry inward
+			JOIN aspen.product_instruction instru ON instru.inwardid = inward.inwardentryid
+			JOIN aspen.product_part_details part   ON part.id = instru.part_details_id
+			LEFT JOIN (
+				SELECT part_details_id AS part_pk,
+					ROUND(SUM(CASE WHEN packet_classification_id = 226 THEN actualweight END), 2) AS fg_weight,
+					ROUND(SUM(CASE WHEN packet_classification_id IN (215,211) THEN actualweight END), 2) AS slitting_scrap,
+					ROUND(SUM(CASE WHEN packet_classification_id = 227 THEN actualweight END), 2) AS nctl_scrap,
+					ROUND(SUM(CASE WHEN packet_classification_id = 213 THEN actualweight END), 2) AS wctl_scrap,
+					ROUND(SUM(CASE WHEN packet_classification_id IN (142,143,144,145,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201,202,203,204,205,228,229) THEN actualweight END), 2) AS rm_defect_seconds,
+					ROUND(SUM(CASE WHEN packet_classification_id IN (147,148,149,150,151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,176,177,178,179,180,181,182,183,184) THEN actualweight END), 2) AS epa_defect_seconds,
+					ROUND(SUM(CASE WHEN packet_classification_id = 217 THEN plannedweight END), 2) AS physical_size,   -- carried over: actualweight is structurally null for classification 217, sums plannedweight instead
+					ROUND(SUM(CASE WHEN packet_classification_id = 215 THEN plannedwidth END), 2) AS edgetrim
+				FROM aspen.product_instruction
+				GROUP BY part_details_id
+			) agg ON agg.part_pk = part.id
+			LEFT JOIN (
+				SELECT qir.plan_id AS plan_key,
+				       MAX(jt.value) AS exactwidth
+				FROM aspen.quality_inspection_report qir
+				JOIN JSON_TABLE(qir.template_details, '$[*]'
+					 COLUMNS (type VARCHAR(50) PATH '$.type', value VARCHAR(100) PATH '$.value')) jt
+				WHERE qir.stage_name = 'PRE_PROCESSING' AND qir.template_details IS NOT NULL
+				  AND jt.type = 'exactWidth'
+				GROUP BY qir.plan_id
+			) ew ON ew.plan_key = part.part_details_id
+			LEFT JOIN (
+			    SELECT plan_key,
+				       GROUP_CONCAT(DISTINCT CASE WHEN processname = 'SLITTING' AND has_slit_and_cut = 1 THEN NULL ELSE processname END SEPARATOR ', ') AS processnames
+				FROM (
+					SELECT p3.part_details_id AS plan_key,
+					       pp.processname AS processname,
+					       MAX(pp.processname = 'SLIT AND CUT') OVER (PARTITION BY p3.part_details_id) AS has_slit_and_cut
+					FROM aspen.product_instruction i2
+					JOIN aspen.product_part_details p3 ON i2.part_details_id = p3.id
+					JOIN aspen.product_process pp      ON pp.processid = i2.processid
+				) x
+				GROUP BY plan_key
+			) pn ON pn.plan_key = part.part_details_id
+			WHERE -- inward.coilnumber = 'B43654' AND
+			   instru.status IN (3, 4)
+			GROUP BY inward.inwardentryid, part.id
+		),
+		day_level_rm AS (
+			SELECT process_date_raw, COIL_NO, SUM(fquantity) AS RM_WEIGHT
+			FROM (SELECT DISTINCT inwardentryid, process_date_raw, COIL_NO, RM_WEIGHT_ROW AS fquantity FROM plan_level) t
+			GROUP BY process_date_raw, COIL_NO
+		)
+		SELECT
+			pl.PROCESS_DATE                                                          AS `Process Date`,
+			pl.COIL_NO                                                               AS `Aspen Batch Id`,
+			MAX(pl.customerbatchid)                                                  AS `Customer Batch ID`,
+            MAX(pl.plan_no)                                                          AS plan_no,
+			`Customer Name`,
+			MAX(pl.party_id) AS party_id,
+            MAX(pl.processnames)                                                     AS processnames,
+			MAX(pl.mc_no)                                                            AS `M/C No.`,
+			MAX(pl.THICKNESS)                                                        AS `Thickness`,
+			MAX(pl.RM_Width)                                                         AS `RM Width`,
+			MAX(pl.account)                                                          AS `Account`,
+			MAX(pl.tdc_no)                                                           AS `TDC No.`,
+			MAX(pl.material_grade)                                                   AS `Material Grade`,
+			dl.RM_WEIGHT                                                             AS `RM WT`,
+		 	 MAX(pl.exactwidth) AS exactwidth,
+			ROUND(COALESCE(SUM(pl.target_weight_raw), SUM(pl.plannedweight_raw)), 2) AS `planned weight`,    
+			ROUND(SUM(COALESCE(pl.edgetrim, 0)), 2)                                  AS `Planned edge trim width`,
+			((MAX(pl.exactwidth) - MAX(pl.RM_Width)) + SUM(COALESCE(pl.edgetrim, 0))) AS `Actual edge trim width`,    
+			ROUND(SUM(COALESCE(pl.slitting_scrap, 0)), 2)                            AS `Actual Scrap Weight (including edge trims,head and tail)`,
+			ROUND(SUM(COALESCE(pl.nctl_scrap, 0)), 2)                                AS `Actual NCTL scrap weight ( Head & Tail, cutends)`,
+			ROUND(SUM(COALESCE(pl.wctl_scrap, 0)), 2)                                AS `Actual WCTL scrap weight ( Head & Tail, cutends)`,
+			ROUND(SUM(COALESCE(pl.rm_defect_seconds, 0)), 2)                         AS `Actual RM Defect Weight`,
+			ROUND(SUM(COALESCE(pl.epa_defect_seconds, 0)), 2)                        AS `Actual Process defect Weight`,
+			ROUND(SUM(COALESCE(pl.physical_size, 0)), 2)                             AS `WIP Weight`,
+			ROUND(SUM(COALESCE(pl.fg_weight, 0)), 2)                                 AS `Prime FG Weight`,
+			ROUND(SUM(COALESCE(pl.fg_weight, 0)) / NULLIF(COALESCE(SUM(pl.target_weight_raw), SUM(pl.plannedweight_raw)), 0) * 100, 2) AS `Prime Yield(%)`, 
+			ROUND(SUM(COALESCE(pl.rm_defect_seconds, 0)) / NULLIF(COALESCE(SUM(pl.target_weight_raw), SUM(pl.plannedweight_raw)), 0) * 100, 2) AS `RM defect %`,
+			ROUND(SUM(COALESCE(pl.epa_defect_seconds, 0)) / NULLIF(COALESCE(SUM(pl.target_weight_raw), SUM(pl.plannedweight_raw)), 0) * 100, 2) AS `Process defect %`,
+			ROUND((SUM(COALESCE(pl.rm_defect_seconds, 0)) + SUM(COALESCE(pl.epa_defect_seconds, 0))) / NULLIF(COALESCE(SUM(pl.target_weight_raw), SUM(pl.plannedweight_raw)), 0) * 100, 2) AS `Overall defect %`,			
+			ROUND(100 - (SUM(COALESCE(pl.fg_weight, 0)) / NULLIF(COALESCE(SUM(pl.target_weight_raw), SUM(pl.plannedweight_raw)), 0) * 100), 2) AS `Actual Yield Loss %`,
+			ROUND(SUM(COALESCE(pl.edgetrim, 0)) / NULLIF(COALESCE(SUM(pl.target_weight_raw), SUM(pl.plannedweight_raw)), 0) * 100, 2) AS `Planned Yield Loss %`
+		FROM plan_level pl
+		JOIN day_level_rm dl
+		  ON dl.process_date_raw = pl.process_date_raw AND dl.COIL_NO = pl.COIL_NO
+		GROUP BY pl.PROCESS_DATE, pl.process_date_raw, pl.COIL_NO, dl.RM_WEIGHT
+		ORDER BY pl.process_date_raw DESC;
+			
+			
+15. Month Wise Plan Tracker Details Report
+			
+			
+				SELECT    *
+				FROM
+					monthwise_plan_tracker_vw
+				WHERE
+					partyid = 36 and mnth=8 and yer=2024;
+					
+					
+				CREATE or replace VIEW monthwise_plan_tracker_vw AS 
+				select 
+				ROW_NUMBER() OVER(ORDER BY inwardentryid) AS id, 
+					partdetailsid,     DATE_FORMAT(instructiondate, '%d/%m/%Y') `plandate`, finishingdate, mothercoilno, customerbatchid, 
+					plan_pdf_qty, aspencoilno, partyname, materialdesc, materialgrade, 
+					fquantity, packetid, fthickness, plannedwidth, plannedlength, qualitystatus,
+					round(( `plannedweight` / 1000),3) AS plannedweight, packetstatus,endusertagname,partyid, '' qualityremarks,instructiondate, MONTH(instructiondate) mnth,
+					YEAR(instructiondate) yer, tdc_no
+				from (
+				SELECT inwardentryid,
+					(SELECT part_details_id FROM product_part_details partt WHERE partt.id = child.part_details_id) AS partdetailsid,
+					instructiondate,
+					parent.batchnumber mothercoilno,
+					customerbatchid,
+					(SELECT target_weight FROM product_part_details partt WHERE partt.id = child.part_details_id) AS plan_pdf_qty,
+					coilnumber aspencoilno,
+					(SELECT aaa.partyname FROM product_tblpartydetails aaa WHERE aaa.npartyid = parent.npartyid) partyname,
+					(SELECT vdescription FROM   product_tblmatdescription WHERE nmatid = parent.nmatid) AS materialdesc,
+					(SELECT gradename FROM product_material_grades WHERE gradeid = parent.materialgradeid) AS materialgrade,
+					fquantity,
+					instructionid packetid,date_format(child.updatedon, '%d/%m/%Y') finishingdate,
+					fthickness,
+					CASE WHEN actualwidth  > 0 THEN actualwidth ELSE plannedwidth END as plannedwidth,
+					CASE WHEN actuallength  > 0 THEN actuallength ELSE plannedlength END as plannedlength,
+					(select classification_name from product_packet_classification where classification_id=child.packet_classification_id) as qualitystatus,
+					CASE WHEN actualweight  > 0 THEN actualweight ELSE plannedweight END as plannedweight,
+					(SELECT statusname FROM product_status WHERE statusid = child.status) AS packetstatus,
+					 (SELECT COUNT(DISTINCT inss.instructionid) cnt FROM product_instruction inss WHERE inss.inwardid = parent.inwardentryid   AND status != 4  AND inss.parentgroupid = child.groupid) AS siltcutcnt,
+					(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as endusertagname,
+					npartyid as partyid, tdc_no
+
+				FROM
+					product_tblinwardentry parent,
+					product_instruction child
+				WHERE
+					child.isdeleted = 0 AND parent.inwardentryid = child.inwardid
+				) a where 1=1   AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END order by instructiondate desc ;
+		
+15. Monthwise Plan Tracker Enduserwise:
+			
+				CREATE or replace VIEW monthwise_plan_tracker_enduserwise AS
+				select ROW_NUMBER() OVER(ORDER BY packetid) AS id,
+				customerbatchid, materialdesc, materialgrade, packetid, fthickness, plannedwidth, plannedlength, round(( `plannedweight` / 1000),3) AS `plannedweight`, packetstatus, 
+				endusertagname,partyid,  
+				instructiondate, MONTH(instructiondate) mnth, YEAR(instructiondate) yer
+
+				from 
+				(SELECT customerbatchid,
+				(SELECT vdescription FROM   product_tblmatdescription WHERE nmatid = parent.nmatid) AS materialdesc,
+				(SELECT gradename FROM product_material_grades WHERE gradeid = parent.materialgradeid) AS materialgrade,
+				instructionid packetid,
+				fthickness,instructiondate,
+				CASE WHEN actualwidth  > 0 THEN actualwidth ELSE plannedwidth END as plannedwidth,
+				CASE WHEN actuallength  > 0 THEN actuallength ELSE plannedlength END as plannedlength,
+				CASE WHEN actualweight  > 0 THEN actualweight ELSE plannedweight END as plannedweight,
+				(SELECT statusname FROM product_status WHERE statusid = child.status) AS packetstatus,
+				 (SELECT COUNT(DISTINCT inss.instructionid) cnt FROM product_instruction inss WHERE inss.inwardid = parent.inwardentryid   AND status != 4  AND inss.parentgroupid = child.groupid) AS siltcutcnt,
+				(select tag_name from product_enduser_tags where tag_id=child.enduser_tag_id) as endusertagname,
+				npartyid as partyid
+				FROM
+					product_tblinwardentry parent,
+					product_instruction child
+				WHERE
+					child.isdeleted = 0 AND parent.inwardentryid = child.inwardid
+				AND child.status != 4) a where 1=1   AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END order by endusertagname desc ;
+
+
+
+16. ALL Report Views:
+		
+		
+			CREATE  VIEW `aspen`.`billing_report_vw` AS select row_number() OVER (ORDER BY `ins`.`instructionid` )  AS `id`,`ins`.`instructionid` AS `instructionid`,`ins`.`inwardid` AS `inwardid`,`ins`.`processid` AS `processid`,(select `party`.`partyname` from `aspen`.`product_tblpartydetails` `party` where (`party`.`npartyid` = `inw`.`npartyid`)) AS `customer_name`,'0.00' AS `PROCESSING_CHARGES`,'0.00' AS `HANDLING_CHARGES`,'0.00' AS `SGST`,'0.00' AS `CGST`,'0.00' AS `IGST`,ifnull(json_extract(`ins`.`price_details`,'$.basePrice'),'0.00') AS `basePrice`,ifnull(json_extract(`ins`.`price_details`,'$.packingPrice'),'0.00') AS `PACKING_CHARGES`,ifnull(json_extract(`ins`.`price_details`,'$.laminationCharges'),'0.00') AS `LAMINATION_CHARGES`,ifnull(json_extract(`ins`.`price_details`,'$.additionalPrice'),'0.00') AS `ADDITIONAL_CHARGES`,ifnull(json_extract(`ins`.`price_details`,'$.totalPrice'),'0.00') AS `TOTAL_AMOUNT`,`dc`.`createdon` AS `dc_create_date`,`dc`.`isdeleted` AS `isdeleted`,`dc`.`tally_status` AS `tally_status`,`dc`.`deliveryid` AS `dc_number` from ((`aspen`.`product_instruction` `ins` join `aspen`.`product_tblinwardentry` `inw`) join `aspen`.`product_tbl_delivery_details` `dc`) where ((`ins`.`inwardid` = `inw`.`inwardentryid`) and (`ins`.`deliveryid` = `dc`.`deliveryid`));
+
+
+			CREATE or replace VIEW `fg_report_vw` AS select row_number() OVER (ORDER BY `a`.`coilnumber` )  AS `id`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`finishing_date` AS `finishing_date`,curdate() AS `currentdate`,(to_days(curdate()) - to_days(`a`.`finishing_date`)) AS `coilage`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`remarks` AS `remarks`,`a`.`packet_id` AS `packet_id`,`a`.`thickness` AS `thickness`,round(`a`.`actualwidth`,2) AS `actualwidth`,round(`a`.`actuallength`,2) AS `actuallength`,round(`a`.`actualweight`,2) AS `actualweight`,`a`.`classification_tag` AS `classification_tag`,`a`.`enduser_tag_name` AS `enduser_tag_name`,`a`.`party_id` AS `party_id`,`a`.`noofpieces` AS `noofpieces` from (select `parent`.`inwardentryid` AS `inwardentryid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,date_format(`child`.`updatedon`,'%Y-%m-%d') AS `finishing_date`,(select `product_tblmatdescription`.`vdescription` from `product_tblmatdescription` where (`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `material_desc`,(select `product_material_grades`.`gradename` from `product_material_grades` where (`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `material_grade`,`child`.`instructionid` AS `packet_id`,`parent`.`fthickness` AS `thickness`,`child`.`actualwidth` AS `actualwidth`,`child`.`actuallength` AS `actuallength`,`child`.`actualweight` AS `actualweight`,(select `product_packet_classification`.`classification_name` from `product_packet_classification` where (`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `classification_tag`,(select `product_enduser_tags`.`tag_name` from `product_enduser_tags` where (`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `enduser_tag_name`,`child`.`parentgroupid` AS `parentgroupid`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,`parent`.`remarks` AS `remarks`,`parent`.`npartyid` AS `party_id`,(case when (`child`.`processid` in (1,3)) then coalesce(`child`.`actualnoofpieces`,`child`.`plannednoofpieces`) else 0 end) AS `noofpieces` from (`product_tblinwardentry` `parent` join `product_instruction` `child`) where ((`child`.`status` = 3) and (`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) order by `a`.`classification_tag` desc,`actuallength` desc
+			
+			CREATE or repalce VIEW `inward_report_vw` AS select row_number() OVER (ORDER BY `inward`.`coilnumber` )  AS `id`,(select `product_tblpartydetails`.`partyname` from `product_tblpartydetails` where (`product_tblpartydetails`.`npartyid` = `inward`.`npartyid`)) AS `customer_name`,`inward`.`coilnumber` AS `coilnumber`,`inward`.`customerbatchid` AS `customerbatchid`,date_format(`inward`.`dreceiveddate`,'%d-%m-%Y') AS `received_date`,(case when (`inward`.`remarks` = 'undefined') then ' ' else `inward`.`remarks` end) AS `remarks`,round(`inward`.`fthickness`,2) AS `fthickness`,`inward`.`testcertificatenumber` AS `testcertificatenumber`,round(`inward`.`fwidth`,2) AS `fwidth`,round(`inward`.`flength`,2) AS `flength`,round(`inward`.`fquantity`,2) AS `net_weight`,`inward`.`customerinvoiceno` AS `customerinvoiceno`,date_format(`inward`.`dinvoicedate`,'%d-%m-%Y') AS `customerinvoicedate`,`inward`.`vlorryno` AS `vlorryno`,(select `product_material_grades`.`gradename` from `product_material_grades` where (`product_material_grades`.`gradeid` = `inward`.`materialgradeid`)) AS `material_grade`,(select `product_tblmatdescription`.`vdescription` from `product_tblmatdescription` where (`product_tblmatdescription`.`nmatid` = `inward`.`nmatid`)) AS `material_desc`,(select `stts`.`statusname` from `product_status` `stts` where (`stts`.`statusid` = `inward`.`vstatus`)) AS `inward_status`,`inward`.`dreceiveddate` AS `createdon`,`inward`.`vlorryno` AS `vehicleno`,`inward`.`npartyid` AS `party_id`,month(`inward`.`dreceiveddate`) AS `mnth`,year(`inward`.`dreceiveddate`) AS `yer` from `product_tblinwardentry` `inward` order by `inward`.`inwardentryid` desc
+
+
+			CREATE  VIEW `aspen`.`label_print_vw` AS select `a`.`inwardentryid` AS `inwardentryid`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`partyname` AS `partyname`,`a`.`instructiondate` AS `instructiondate`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`packet_id` AS `packet_id`,`a`.`fthickness` AS `fthickness`,`a`.`plannedwidth` AS `plannedwidth`,`a`.`plannedlength` AS `plannedlength`,`a`.`plannedweight` AS `plannedweight`,`a`.`actualwidth` AS `actualwidth`,`a`.`actuallength` AS `actuallength`,`a`.`actualweight` AS `actualweight`,`a`.`process_status` AS `process_status`,`a`.`instruction_status` AS `instruction_status`,`a`.`classification_tag` AS `classification_tag`,`a`.`enduser_tag_name` AS `enduser_tag_name`,`a`.`parentgroupid` AS `parentgroupid`,`a`.`plannednoofpieces` AS `plannednoofpieces`,`a`.`actualnoofpieces` AS `actualnoofpieces`,`a`.`siltcutcnt` AS `siltcutcnt`,`a`.`part_details_id` AS `part_details_id`,`a`.`stts` AS `stts`,`a`.`parentcoilnumber` AS `parentcoilnumber`,`a`.`processid` AS `processid`,`a`.`is_slit_and_cut` AS `is_slit_and_cut`,`a`.`batchnumber` AS `batchnumber`,`a`.`finishdate` AS `finishdate` from (select `parent`.`inwardentryid` AS `inwardentryid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,(select `aaa`.`partyname` from `aspen`.`product_tblpartydetails` `aaa` where (`aaa`.`npartyid` = `parent`.`npartyid`)) AS `partyname`,date_format(`child`.`instructiondate`,'%d/%m/%Y') AS `instructiondate`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `material_desc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `material_grade`,`child`.`instructionid` AS `packet_id`,`parent`.`fthickness` AS `fthickness`,`child`.`plannedwidth` AS `plannedwidth`,`child`.`plannedlength` AS `plannedlength`,`child`.`plannedweight` AS `plannedweight`,`child`.`actualwidth` AS `actualwidth`,`child`.`actuallength` AS `actuallength`,`child`.`actualweight` AS `actualweight`,(select `aspen`.`product_process`.`processname` from `aspen`.`product_process` where (`aspen`.`product_process`.`processid` = `child`.`processid`)) AS `process_status`,(select `aspen`.`product_status`.`statusname` from `aspen`.`product_status` where (`aspen`.`product_status`.`statusid` = `child`.`status`)) AS `instruction_status`,(select `aspen`.`product_packet_classification`.`classification_name` from `aspen`.`product_packet_classification` where (`aspen`.`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `classification_tag`,(select `aspen`.`product_enduser_tags`.`tag_name` from `aspen`.`product_enduser_tags` where (`aspen`.`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `enduser_tag_name`,`child`.`parentgroupid` AS `parentgroupid`,`child`.`plannednoofpieces` AS `plannednoofpieces`,`child`.`actualnoofpieces` AS `actualnoofpieces`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,(select `partt`.`part_details_id` from `aspen`.`product_part_details` `partt` where (`partt`.`id` = `child`.`part_details_id`)) AS `part_details_id`,`child`.`status` AS `stts`,`parent`.`parentcoilnumber` AS `parentcoilnumber`,`child`.`processid` AS `processid`,`child`.`is_slit_and_cut` AS `is_slit_and_cut`,`parent`.`batchnumber` AS `batchnumber`,date_format(`child`.`updatedon`,'%d/%m/%Y') AS `finishdate` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` <> 4))) `a` where (1 = 1);
+
+			CREATE  VIEW `aspen`.`month_wise_mat_summary_report` AS select `a`.`dat` AS `dat`,`a`.`nmatid` AS `nmatid`,`a`.`materialgradid` AS `materialgradid`,`a`.`processid` AS `processid`,`a`.`weight` AS `weight` from (select date_format(`inss`.`updatedon`,'%M-%Y') AS `dat`,`inww`.`nmatid` AS `nmatid`,`inww`.`materialgradeid` AS `materialgradid`,`inss`.`processid` AS `processid`,round(sum(`inss`.`actualweight`),2) AS `weight` from (`aspen`.`product_instruction` `inss` join `aspen`.`product_tblinwardentry` `inww`) where (`inww`.`inwardentryid` = `inss`.`inwardid`) group by date_format(`inss`.`updatedon`,'%M-%Y'),`inww`.`nmatid`,`materialgradid`,`inss`.`processid`) `a` where (1 = 1);
+
+			CREATE  VIEW `aspen`.`monthwise_plan_tracker_enduserwise` AS select row_number() OVER (ORDER BY `a`.`packetid` )  AS `id`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`materialdesc` AS `materialdesc`,`a`.`materialgrade` AS `materialgrade`,`a`.`packetid` AS `packetid`,`a`.`fthickness` AS `fthickness`,`a`.`plannedwidth` AS `plannedwidth`,`a`.`plannedlength` AS `plannedlength`,round((`a`.`plannedweight` / 1000),3) AS `plannedweight`,`a`.`packetstatus` AS `packetstatus`,`a`.`endusertagname` AS `endusertagname`,`a`.`partyid` AS `partyid`,`a`.`instructiondate` AS `instructiondate`,month(`a`.`instructiondate`) AS `mnth`,year(`a`.`instructiondate`) AS `yer` from (select `parent`.`customerbatchid` AS `customerbatchid`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `materialdesc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `materialgrade`,`child`.`instructionid` AS `packetid`,`parent`.`fthickness` AS `fthickness`,`child`.`instructiondate` AS `instructiondate`,(case when (`child`.`actualwidth` > 0) then `child`.`actualwidth` else `child`.`plannedwidth` end) AS `plannedwidth`,(case when (`child`.`actuallength` > 0) then `child`.`actuallength` else `child`.`plannedlength` end) AS `plannedlength`,(case when (`child`.`actualweight` > 0) then `child`.`actualweight` else `child`.`plannedweight` end) AS `plannedweight`,(select `aspen`.`product_status`.`statusname` from `aspen`.`product_status` where (`aspen`.`product_status`.`statusid` = `child`.`status`)) AS `packetstatus`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,(select `aspen`.`product_enduser_tags`.`tag_name` from `aspen`.`product_enduser_tags` where (`aspen`.`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `endusertagname`,`parent`.`npartyid` AS `partyid` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` <> 4))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) order by `a`.`endusertagname` desc;
+
+			CREATE  VIEW `aspen`.`monthwise_plan_tracker_vw` AS select row_number() OVER (ORDER BY `a`.`inwardentryid` )  AS `id`,`a`.`partdetailsid` AS `partdetailsid`,date_format(`a`.`instructiondate`,'%d/%m/%Y') AS `plandate`,`a`.`finishingdate` AS `finishingdate`,`a`.`mothercoilno` AS `mothercoilno`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`plan_pdf_qty` AS `plan_pdf_qty`,`a`.`aspencoilno` AS `aspencoilno`,`a`.`partyname` AS `partyname`,`a`.`materialdesc` AS `materialdesc`,`a`.`materialgrade` AS `materialgrade`,`a`.`fquantity` AS `fquantity`,`a`.`packetid` AS `packetid`,`a`.`fthickness` AS `fthickness`,`a`.`plannedwidth` AS `plannedwidth`,`a`.`plannedlength` AS `plannedlength`,`a`.`qualitystatus` AS `qualitystatus`,round((`a`.`plannedweight` / 1000),3) AS `plannedweight`,`a`.`packetstatus` AS `packetstatus`,`a`.`endusertagname` AS `endusertagname`,`a`.`partyid` AS `partyid`,'' AS `qualityremarks`,`a`.`instructiondate` AS `instructiondate`,month(`a`.`instructiondate`) AS `mnth`,year(`a`.`instructiondate`) AS `yer` from (select `parent`.`inwardentryid` AS `inwardentryid`,(select `partt`.`part_details_id` from `aspen`.`product_part_details` `partt` where (`partt`.`id` = `child`.`part_details_id`)) AS `partdetailsid`,`child`.`instructiondate` AS `instructiondate`,`parent`.`batchnumber` AS `mothercoilno`,`parent`.`customerbatchid` AS `customerbatchid`,(select `partt`.`target_weight` from `aspen`.`product_part_details` `partt` where (`partt`.`id` = `child`.`part_details_id`)) AS `plan_pdf_qty`,`parent`.`coilnumber` AS `aspencoilno`,(select `aaa`.`partyname` from `aspen`.`product_tblpartydetails` `aaa` where (`aaa`.`npartyid` = `parent`.`npartyid`)) AS `partyname`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `materialdesc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `materialgrade`,`parent`.`fquantity` AS `fquantity`,`child`.`instructionid` AS `packetid`,date_format(`child`.`updatedon`,'%d/%m/%Y') AS `finishingdate`,`parent`.`fthickness` AS `fthickness`,(case when (`child`.`actualwidth` > 0) then `child`.`actualwidth` else `child`.`plannedwidth` end) AS `plannedwidth`,(case when (`child`.`actuallength` > 0) then `child`.`actuallength` else `child`.`plannedlength` end) AS `plannedlength`,(select `aspen`.`product_packet_classification`.`classification_name` from `aspen`.`product_packet_classification` where (`aspen`.`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `qualitystatus`,(case when (`child`.`actualweight` > 0) then `child`.`actualweight` else `child`.`plannedweight` end) AS `plannedweight`,(select `aspen`.`product_status`.`statusname` from `aspen`.`product_status` where (`aspen`.`product_status`.`statusid` = `child`.`status`)) AS `packetstatus`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,(select `aspen`.`product_enduser_tags`.`tag_name` from `aspen`.`product_enduser_tags` where (`aspen`.`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `endusertagname`,`parent`.`npartyid` AS `partyid` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) order by `a`.`instructiondate` desc;
+
+			CREATE  VIEW `aspen`.`outward_report_vw` AS select row_number() OVER (ORDER BY `parent`.`coilnumber` )  AS `id`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,(select `ppp`.`partyname` from `aspen`.`product_tblpartydetails` `ppp` where (`ppp`.`npartyid` = `parent`.`npartyid`)) AS `customer_name`,(select `aspen`.`product_enduser_tags`.`tag_name` from `aspen`.`product_enduser_tags` where (`aspen`.`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `endusertagname`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `material_desc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `material_grade`,`parent`.`fthickness` AS `fthickness`,`parent`.`fwidth` AS `fwidth`,`parent`.`flength` AS `flength`,`delivery`.`totalweight` AS `delivery_weight`,`delivery`.`deliveryid` AS `deliveryid`,`delivery`.`createdon` AS `createdon`,`delivery`.`vehicleno` AS `vehicleno`,`parent`.`npartyid` AS `party_id`,month(`delivery`.`createdon`) AS `mnth`,year(`delivery`.`createdon`) AS `yer` from ((`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) join `aspen`.`product_tbl_delivery_details` `delivery`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`delivery`.`deliveryid` = `child`.`deliveryid`)) group by `child`.`deliveryid`;
+
+			CREATE  VIEW `aspen`.`process_finish_report_vw` AS select row_number() OVER (ORDER BY `a`.`coilnumber` )  AS `id`,`a`.`inwardentryid` AS `inwardentryid`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`customer_name` AS `customer_name`,`a`.`process_name` AS `process_name`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`processdate` AS `processdate`,`a`.`packet_id` AS `packet_id`,`a`.`thickness` AS `packet_thickness`,round(`a`.`actualwidth`,2) AS `packet_width`,round(`a`.`actuallength`,2) AS `packet_length`,round(`a`.`actualweight`,2) AS `finishing_weight`,`a`.`finish_date` AS `finish_date`,`a`.`finishing_date` AS `finishing_date`,`a`.`processing_date` AS `processing_date`,`a`.`enduser_tag_name` AS `enduser_tag_name`,`a`.`party_id` AS `party_id`,`a`.`finishmonth` AS `finishmonth`,`a`.`finishyear` AS `finishyear`,`a`.`processmonth` AS `processmonth`,`a`.`processyear` AS `processyear`,`a`.`statusname` AS `statusname` from (select `parent`.`inwardentryid` AS `inwardentryid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,date_format(`child`.`updatedon`,'%d-%m-%Y') AS `finish_date`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `material_desc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `material_grade`,(select `party`.`partyname` from `aspen`.`product_tblpartydetails` `party` where (`party`.`npartyid` = `parent`.`npartyid`)) AS `customer_name`,(select `aspen`.`product_process`.`processname` from `aspen`.`product_process` where (`aspen`.`product_process`.`processid` = `child`.`processid`)) AS `process_name`,`child`.`instructionid` AS `packet_id`,`parent`.`fthickness` AS `thickness`,`child`.`actualwidth` AS `actualwidth`,`child`.`actuallength` AS `actuallength`,`child`.`actualweight` AS `actualweight`,(select `aspen`.`product_packet_classification`.`classification_name` from `aspen`.`product_packet_classification` where (`aspen`.`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `classification_tag`,(select `aspen`.`product_enduser_tags`.`tag_name` from `aspen`.`product_enduser_tags` where (`aspen`.`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `enduser_tag_name`,`child`.`parentgroupid` AS `parentgroupid`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,`parent`.`npartyid` AS `party_id`,date_format(`child`.`instructiondate`,'%d/%m/%Y') AS `processdate`,`child`.`instructiondate` AS `processing_date`,`child`.`updatedon` AS `finishing_date`,month(`child`.`updatedon`) AS `finishmonth`,year(`child`.`updatedon`) AS `finishyear`,month(`child`.`instructiondate`) AS `processmonth`,year(`child`.`instructiondate`) AS `processyear`,(select `stts`.`statusname` from `aspen`.`product_status` `stts` where (`stts`.`statusid` = `child`.`status`)) AS `statusname` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`processid` in (1,2,3,4,5,6)) and (`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) order by `a`.`inwardentryid` desc;
+
+			CREATE  VIEW `aspen`.`received_report_vw` AS select row_number() OVER (ORDER BY `a`.`coil_number` )  AS `id`,`a`.`coil_number` AS `coil_number`,`a`.`customer_batch_id` AS `customer_batch_id`,`a`.`received_date` AS `received_date`,curdate() AS `currentdate`,(to_days(curdate()) - to_days(`a`.`received_date`)) AS `coilage`,`a`.`description` AS `description`,`a`.`fthickness` AS `fthickness`,`a`.`fwidth` AS `fwidth`,`a`.`flength` AS `flength`,`a`.`net_weight` AS `net_weight`,`a`.`cust_inv_no` AS `cust_inv_no`,`a`.`parentcoilnumber` AS `parentcoilnumber`,`a`.`cust_inv_date` AS `cust_inv_date`,`a`.`Material_Grade` AS `Material_Grade`,`a`.`inward_status` AS `inward_status`,`a`.`remarks` AS `remarks`,`a`.`created_on` AS `created_on`,`a`.`party_id` AS `party_id` from (select `inward`.`inwardentryid` AS `inwardentryid`,`inward`.`coilnumber` AS `coil_number`,`inward`.`customerbatchid` AS `customer_batch_id`,date_format(`inward`.`dreceiveddate`,'%Y-%m-%d') AS `received_date`,(select `aa`.`vdescription` from `aspen`.`product_tblmatdescription` `aa` where (`aa`.`nmatid` = `inward`.`nmatid`)) AS `description`,round(`inward`.`fthickness`,2) AS `fthickness`,round(`inward`.`fwidth`,2) AS `fwidth`,round(`inward`.`flength`,2) AS `flength`,round(`inward`.`fquantity`,2) AS `net_weight`,`inward`.`customerinvoiceno` AS `cust_inv_no`,`inward`.`batchnumber` AS `parentcoilnumber`,date_format(`inward`.`dinvoicedate`,'%d-%m-%Y') AS `cust_inv_date`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `inward`.`materialgradeid`)) AS `Material_Grade`,(select `stts`.`statusname` from `aspen`.`product_status` `stts` where (`stts`.`statusid` = `inward`.`vstatus`)) AS `inward_status`,`inward`.`remarks` AS `remarks`,`inward`.`createdon` AS `created_on`,`inward`.`npartyid` AS `party_id` from `aspen`.`product_tblinwardentry` `inward` where (`inward`.`vstatus` = 1)) `a` where (1 = 1) order by `a`.`inwardentryid` desc;
+
+			CREATE  VIEW `aspen`.`stock_details_report_vw` AS select row_number() OVER (ORDER BY `s`.`packet_id` )  AS `id`,`s`.`inwardentryid` AS `inwardentryid`,`s`.`coilnumber` AS `coilnumber`,curdate() AS `currentdate`,`s`.`finishingdate` AS `finishingdate`,'ASPEN' AS `epaname`,`s`.`epalocation` AS `epalocation`,`s`.`coilage` AS `coilage`,(case when (`s`.`classification_tag` = 'FG') then `s`.`classification_tag` when (`s`.`classification_tag` = 'WIP(FG)') then `s`.`classification_tag` when (`s`.`classification_tag` = 'RM') then `s`.`classification_tag` when (`s`.`classification_tag` = 'RM (WIP)') then `s`.`classification_tag` when (`s`.`classification_tag` = 'WIP(SFCP)') then `s`.`classification_tag` when (`s`.`classification_tag` = 'Balance_Weight') then `s`.`classification_tag` when (`s`.`classification_tag` is not null) then 'DEVIATION' else `s`.`classification_tag` end) AS `classification_tag`,`s`.`materialdesc` AS `materialdesc`,`s`.`endusertagname` AS `endusertagname`,`s`.`batchnumber` AS `parentbatch`,`s`.`customerbatchid` AS `epainputbatch`,`s`.`packet_id` AS `packet_id`,`s`.`materialgrade` AS `materialgrade`,round(`s`.`fthickness`,2) AS `fthickness`,`s`.`tdc_no` AS `tdc_no`,round(`s`.`actualwidth`,2) AS `actualwidth`,round(`s`.`actuallength`,2) AS `actuallength`,(case when (`s`.`classification_tag` = 'FG') then '' when (`s`.`classification_tag` = 'WIP(FG)') then '' when (`s`.`classification_tag` = 'RM') then '' when (`s`.`classification_tag` = 'RM (WIP)') then '' when (`s`.`classification_tag` = 'WIP(SFCP)') then '' when (`s`.`classification_tag` = 'Balance_Weight') then '' when (`s`.`classification_tag` is not null) then `s`.`classification_tag` else `s`.`classification_tag` end) AS `quality`,round((`s`.`actualweight` / 1000),3) AS `netweight`,'' AS `clubbedbundleno`,`s`.`npartyid` AS `party_id`,`s`.`noofpieces` AS `noofpieces` from (select date_format(curdate(),'%d-%m-%Y') AS `curdate`,`parent`.`inwardentryid` AS `inwardentryid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,(to_days(curdate()) - to_days(date_format(`child`.`updatedon`,'%Y-%m-%d'))) AS `coilage`,date_format(`child`.`updatedon`,'%Y-%m-%d') AS `finishingdate`,`parent`.`batchnumber` AS `batchnumber`,(select `party`.`partyname` from `aspen`.`product_tblpartydetails` `party` where (`party`.`npartyid` = `parent`.`npartyid`)) AS `partyname`,`parent`.`batchnumber` AS `mothercoilno`,`child`.`instructionid` AS `packet_id`,(case when (substr(`parent`.`coilnumber`,1,1) = 'B') then 'Bidadi' when (substr(`parent`.`coilnumber`,1,1) = 'A') then 'Anekal' when (substr(`parent`.`coilnumber`,1,1) = 'M') then 'Medahalli' else '' end) AS `epalocation`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `materialdesc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `materialgrade`,`parent`.`fthickness` AS `fthickness`,`parent`.`tdc_no` AS `tdc_no`,(select `aspen`.`product_packet_classification`.`classification_name` from `aspen`.`product_packet_classification` where (`aspen`.`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `classification_tag`,(select `aspen`.`product_enduser_tags`.`tag_name` from `aspen`.`product_enduser_tags` where (`aspen`.`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `endusertagname`,(case when (`child`.`actualwidth` > 0) then `child`.`actualwidth` else `child`.`plannedwidth` end) AS `actualwidth`,(case when (`child`.`processid` = 2) then 'coil' else (case when (`child`.`actuallength` > 0) then `child`.`actuallength` else `child`.`plannedlength` end) end) AS `actuallength`,(case when (`child`.`actualweight` > 0) then `child`.`actualweight` else `child`.`plannedweight` end) AS `actualweight`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,'' AS `remarks`,`parent`.`npartyid` AS `npartyid`,(case when (`child`.`processid` in (1,3)) then coalesce(`child`.`actualnoofpieces`,`child`.`plannednoofpieces`) else 0 end) AS `noofpieces` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`parent`.`vstatus` <> 4) and (`child`.`status` <> 4)) union select date_format(curdate(),'%d-%m-%Y') AS `curdate`,`parent`.`inwardentryid` AS `inwardentryid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,(to_days(curdate()) - to_days(date_format(`parent`.`updatedon`,'%Y-%m-%d'))) AS `coilage`,date_format(`parent`.`updatedon`,'%Y-%m-%d') AS `finishingdate`,`parent`.`batchnumber` AS `batchnumber`,(select `party`.`partyname` from `aspen`.`product_tblpartydetails` `party` where (`party`.`npartyid` = `parent`.`npartyid`)) AS `partyname`,`parent`.`batchnumber` AS `mothercoilno`,'' AS `packet_id`,(case when (substr(`parent`.`coilnumber`,1,1) = 'B') then 'Bidadi' when (substr(`parent`.`coilnumber`,1,1) = 'A') then 'Anekal' when (substr(`parent`.`coilnumber`,1,1) = 'M') then 'Medahalli' else '' end) AS `epalocation`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `materialdesc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `materialgrade`,`parent`.`fthickness` AS `fthickness`,`parent`.`tdc_no` AS `tdc_no`,'RM' AS `classification_tag`,'' AS `endusertagname`,`parent`.`fwidth` AS `actualwidth`,`parent`.`flength` AS `actuallength`,`parent`.`fquantity` AS `actualweight`,0 AS `siltcutcnt`,'' AS `remarks`,`parent`.`npartyid` AS `npartyid`,0 AS `noofpieces` from `aspen`.`product_tblinwardentry` `parent` where (`parent`.`vstatus` = 1) union select date_format(curdate(),'%d-%m-%Y') AS `curdate`,`parent`.`inwardentryid` AS `inwardentryid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,'' AS `coilage`,'' AS `finishingdate`,`parent`.`batchnumber` AS `batchnumber`,(select `party`.`partyname` from `aspen`.`product_tblpartydetails` `party` where (`party`.`npartyid` = `parent`.`npartyid`)) AS `partyname`,`parent`.`batchnumber` AS `mothercoilno`,'Balance_Weight' AS `packet_id`,(case when (substr(`parent`.`coilnumber`,1,1) = 'B') then 'Bidadi' when (substr(`parent`.`coilnumber`,1,1) = 'A') then 'Anekal' when (substr(`parent`.`coilnumber`,1,1) = 'M') then 'Medahalli' else '' end) AS `epalocation`,'' AS `materialdesc`,'' AS `materialgrade`,`parent`.`fthickness` AS `fthickness`,`parent`.`tdc_no` AS `tdc_no`,'Balance_Weight' AS `classification_tag`,'' AS `endusertagname`,`parent`.`fwidth` AS `actualwidth`,`parent`.`flength` AS `actuallength`,`parent`.`fpresent` AS `actualweight`,0 AS `siltcutcnt`,'' AS `remarks`,`parent`.`npartyid` AS `npartyid`,0 AS `noofpieces` from `aspen`.`product_tblinwardentry` `parent` where ((`parent`.`vstatus` in (2,3)) and (`parent`.`fpresent` > 1))) `s` where ((1 = 1) and (0 <> (case when (`s`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) order by `s`.`inwardentryid` desc;
+
+			CREATE  VIEW `aspen`.`stock_report_vw` AS select row_number() OVER (ORDER BY `b`.`coilnumber` )  AS `id`,`b`.`coilnumber` AS `coilNumber`,`b`.`customerbatchid` AS `customerBatchId`,`b`.`material_desc` AS `material_desc`,`b`.`material_grade` AS `material_grade`,round(`b`.`fthickness`,2) AS `fthickness`,round(`b`.`fwidth`,2) AS `fwidth`,round(`b`.`flength`,2) AS `flength`,round(`b`.`fquantity`,2) AS `net_weight`,`b`.`inward_status` AS `inward_status`,round(`b`.`in_stock_weight`,2) AS `in_stock_weight`,round(`b`.`Unprocessed_Weight`,2) AS `unprocessed_weight`,`b`.`remarks` AS `remarks`,`b`.`npartyid` AS `party_id`,`b`.`inwardid` AS `inwardid`,`b`.`mnth` AS `mnth`,`b`.`enduser_tag_name` AS `enduser_tag_name` from (select `a`.`inwardid` AS `inwardid`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`fthickness` AS `fthickness`,`a`.`fwidth` AS `fwidth`,`a`.`flength` AS `flength`,`a`.`fquantity` AS `fquantity`,`a`.`Unprocessed_Weight` AS `Unprocessed_Weight`,`a`.`in_stock_weight` AS `in_stock_weight`,`a`.`inward_status` AS `inward_status`,`a`.`packet_id` AS `packet_id`,`a`.`thickness` AS `thickness`,`a`.`plannedwidth` AS `plannedwidth`,`a`.`plannedlength` AS `plannedlength`,`a`.`plannedweight` AS `plannedweight`,`a`.`process_status` AS `process_status`,`a`.`instruction_status` AS `instruction_status`,`a`.`classification_tag` AS `classification_tag`,`a`.`enduser_tag_name` AS `enduser_tag_name`,`a`.`actualweight` AS `actualweight`,`a`.`WIP_Weight` AS `WIP_Weight`,`a`.`Ready_to_weight` AS `Ready_to_weight`,`a`.`FG_Weight` AS `FG_Weight`,`a`.`siltcutcnt` AS `siltcutcnt`,`a`.`remarks` AS `remarks`,`a`.`npartyid` AS `npartyid`,`a`.`mnth` AS `mnth` from (select `a`.`inwardid` AS `inwardid`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`fthickness` AS `fthickness`,`a`.`fwidth` AS `fwidth`,`a`.`flength` AS `flength`,`a`.`fquantity` AS `fquantity`,`a`.`Unprocessed_Weight` AS `Unprocessed_Weight`,`a`.`in_stock_weight` AS `in_stock_weight`,`a`.`inward_status` AS `inward_status`,`a`.`packet_id` AS `packet_id`,`a`.`thickness` AS `thickness`,`a`.`plannedwidth` AS `plannedwidth`,`a`.`plannedlength` AS `plannedlength`,`a`.`plannedweight` AS `plannedweight`,`a`.`process_status` AS `process_status`,`a`.`instruction_status` AS `instruction_status`,`a`.`classification_tag` AS `classification_tag`,`a`.`enduser_tag_name` AS `enduser_tag_name`,`a`.`actualweight` AS `actualweight`,`a`.`WIP_Weight` AS `WIP_Weight`,`a`.`Ready_to_weight` AS `Ready_to_weight`,`a`.`FG_Weight` AS `FG_Weight`,`a`.`parentgroupid` AS `parentgroupid`,`a`.`siltcutcnt` AS `siltcutcnt`,`a`.`remarks` AS `remarks`,`a`.`npartyid` AS `npartyid`,`a`.`mnth` AS `mnth` from (select `child`.`inwardid` AS `inwardid`,'' AS `coilnumber`,'' AS `customerbatchid`,'' AS `material_desc`,'' AS `material_grade`,'' AS `fthickness`,'' AS `fwidth`,'' AS `flength`,'' AS `fquantity`,'' AS `Unprocessed_Weight`,'' AS `in_stock_weight`,'' AS `inward_status`,`child`.`instructionid` AS `packet_id`,'' AS `thickness`,`child`.`plannedwidth` AS `plannedwidth`,`child`.`plannedlength` AS `plannedlength`,`child`.`plannedweight` AS `plannedweight`,(select `aspen`.`product_process`.`processname` from `aspen`.`product_process` where (`aspen`.`product_process`.`processid` = `child`.`processid`)) AS `process_status`,(select `aspen`.`product_status`.`statusname` from `aspen`.`product_status` where (`aspen`.`product_status`.`statusid` = `child`.`status`)) AS `instruction_status`,(select `aspen`.`product_packet_classification`.`classification_name` from `aspen`.`product_packet_classification` where (`aspen`.`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `classification_tag`,'' AS `enduser_tag_name`,`child`.`actualweight` AS `actualweight`,'' AS `WIP_Weight`,'' AS `Ready_to_weight`,'' AS `FG_Weight`,`child`.`parentgroupid` AS `parentgroupid`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,'' AS `remarks`,`parent`.`npartyid` AS `npartyid`,month(`parent`.`createdon`) AS `mnth` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` <> 4))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) union select `inwrd`.`inwardentryid` AS `inwardentryid`,`inwrd`.`coilnumber` AS `coilnumber`,`inwrd`.`customerbatchid` AS `customerbatchid`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `inwrd`.`nmatid`)) AS `material_desc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `inwrd`.`materialgradeid`)) AS `material_grade`,`inwrd`.`fthickness` AS `fthickness`,`inwrd`.`fwidth` AS `fwidth`,`inwrd`.`flength` AS `flength`,`inwrd`.`fquantity` AS `fquantity`,`inwrd`.`fpresent` AS `Unprocessed_Weight`,`inwrd`.`in_stock_weight` AS `in_stock_weight`,(select `aspen`.`product_status`.`statusname` from `aspen`.`product_status` where (`aspen`.`product_status`.`statusid` = `inwrd`.`vstatus`)) AS `inward_status`,'' AS `packet_id`,'' AS `thickness`,'' AS `plannedwidth`,'' AS `plannedlength`,'' AS `plannedweight`,'' AS `process_status`,'' AS `instruction_status`,'' AS `classification_tag`,'' AS `enduser_tag_name`,'' AS `actualweight`,(select sum(`a`.`plannedweight`) from (select `child`.`plannedweight` AS `plannedweight`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` = 2) and (`parent`.`inwardentryid` = `inwrd`.`inwardentryid`))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end)))) AS `WIP_Weight`,(select sum(`a`.`plannedweight`) from (select `child`.`plannedweight` AS `plannedweight`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` = 3) and (`parent`.`inwardentryid` = `inwrd`.`inwardentryid`))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end)))) AS `Ready_to_weight`,(select sum(`inss`.`actualweight`) from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `inwrd`.`inwardentryid`) and (`inss`.`status` <> 4))) AS `FG_Weight`,0 AS `siltcutcnt`,NULL AS `parentgroupid`,`inwrd`.`remarks` AS `remarks`,`inwrd`.`npartyid` AS `npartyid`,month(`inwrd`.`createdon`) AS `mnth` from `aspen`.`product_tblinwardentry` `inwrd` where (`inwrd`.`vstatus` <> 4)) `a` where ((1 = 1) and (`a`.`coilnumber` <> '')) order by `a`.`inwardid` desc,`a`.`packet_id`) `b` where ((1 = 1) and (`b`.`coilnumber` <> ''));
+
+			CREATE  VIEW `aspen`.`stock_summary_report_child_vw` AS select `a`.`inwardid` AS `inwardid`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`classification_tag` AS `classification_tag`,`a`.`FG_Weight` AS `FG_Weight`,`a`.`packet_classification_id` AS `packet_classification_id` from (select `child`.`inwardid` AS `inwardid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,`child`.`packet_classification_id` AS `packet_classification_id`,(select `aspen`.`product_packet_classification`.`classification_name` from `aspen`.`product_packet_classification` where (`aspen`.`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `classification_tag`,round(`child`.`actualweight`,2) AS `FG_Weight`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`status` = 3) and (`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`))) `a` where ((0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end)) and (1 = 1));
+
+			CREATE  VIEW `aspen`.`stock_summary_report_vw` AS select `aspen`.`stock`.`id` AS `id`,`aspen`.`stock`.`inwardid` AS `inwardid`,`aspen`.`stock`.`coilNumber` AS `coilnumber`,`aspen`.`stock`.`customerBatchId` AS `customerbatchid`,`aspen`.`stock`.`material_desc` AS `materialdesc`,`aspen`.`stock`.`material_grade` AS `materialgrade`,`aspen`.`stock`.`fthickness` AS `fthickness`,`aspen`.`stock`.`fwidth` AS `fwidth`,`aspen`.`stock`.`flength` AS `flength`,`aspen`.`stock`.`net_weight` AS `netweight`,`aspen`.`stock`.`in_stock_weight` AS `instockweight`,(select sum(round(`aspen`.`fg_report_vw`.`actualweight`,2)) from `aspen`.`fg_report_vw` where (`aspen`.`fg_report_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`)) AS `fgqty`,(select sum(`aspen`.`stock_summary_report_child_vw`.`FG_Weight`) from `aspen`.`stock_summary_report_child_vw` where ((`aspen`.`stock_summary_report_child_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`) and (`aspen`.`stock_summary_report_child_vw`.`packet_classification_id` = 1))) AS `fgclassification`,(select sum(`aspen`.`stock_summary_report_child_vw`.`FG_Weight`) from `aspen`.`stock_summary_report_child_vw` where ((`aspen`.`stock_summary_report_child_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`) and (`aspen`.`stock_summary_report_child_vw`.`packet_classification_id` = 2))) AS `edgetrimclassification`,(select sum(`aspen`.`stock_summary_report_child_vw`.`FG_Weight`) from `aspen`.`stock_summary_report_child_vw` where ((`aspen`.`stock_summary_report_child_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`) and (`aspen`.`stock_summary_report_child_vw`.`packet_classification_id` = 3))) AS `qualitydefects`,(select sum(`aspen`.`stock_summary_report_child_vw`.`FG_Weight`) from `aspen`.`stock_summary_report_child_vw` where ((`aspen`.`stock_summary_report_child_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`) and (`aspen`.`stock_summary_report_child_vw`.`packet_classification_id` = 4))) AS `cutendsclassification`,(select sum(`aspen`.`stock_summary_report_child_vw`.`FG_Weight`) from `aspen`.`stock_summary_report_child_vw` where ((`aspen`.`stock_summary_report_child_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`) and (`aspen`.`stock_summary_report_child_vw`.`packet_classification_id` = 5))) AS `othersclassification`,(select sum(`aspen`.`stock_summary_report_child_vw`.`FG_Weight`) from `aspen`.`stock_summary_report_child_vw` where ((`aspen`.`stock_summary_report_child_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`) and (`aspen`.`stock_summary_report_child_vw`.`packet_classification_id` = 6))) AS `wipclassification`,(select sum(`aspen`.`stock_summary_report_child_vw`.`FG_Weight`) from `aspen`.`stock_summary_report_child_vw` where ((`aspen`.`stock_summary_report_child_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`) and (`aspen`.`stock_summary_report_child_vw`.`packet_classification_id` is null))) AS `blankclassification`,`aspen`.`stock`.`unprocessed_weight` AS `unprocessedweight`,(select sum(`aspen`.`wip_report_vw`.`wip_weight`) from `aspen`.`wip_report_vw` where (`aspen`.`wip_report_vw`.`customerbatchid` = `aspen`.`stock`.`customerBatchId`)) AS `wipqty`,(select `a`.`FG_Weight` from (select round(sum(`child`.`actualweight`),2) AS `FG_Weight`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`parent`.`inwardentryid` = `aspen`.`stock`.`inwardid`) and (`child`.`status` = 4))) `a` where (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) AS `dispatchedweight`,`aspen`.`stock`.`inward_status` AS `inwardstatus`,`aspen`.`stock`.`party_id` AS `partyid`,`aspen`.`stock`.`remarks` AS `remarks` from `aspen`.`stock_report_vw` `stock` where (1 = 1);
+
+			CREATE  VIEW `aspen`.`wip_report_vw` AS select row_number() OVER (ORDER BY `b`.`coilnumber` )  AS `id`,`b`.`coilnumber` AS `coilnumber`,`b`.`customerbatchid` AS `customerbatchid`,`b`.`processing_plan_date` AS `processing_plan_date`,curdate() AS `currentdate`,(to_days(curdate()) - to_days(`b`.`processing_plan_date`)) AS `coilage`,`b`.`material_desc` AS `material_desc`,`b`.`material_grade` AS `material_grade`,round(`b`.`fthickness`,2) AS `fthickness`,round(`b`.`fwidth`,2) AS `fwidth`,round(`b`.`flength`,2) AS `flength`,round(`b`.`grossweight`,2) AS `net_weight`,round(`b`.`in_stock_weight`,2) AS `in_stock_weight`,round(`b`.`WIP_Weight`,2) AS `wip_weight`,`b`.`remarks` AS `remarks`,`b`.`packet_id` AS `packet_id`,round(`b`.`thickness`,2) AS `thickness`,round(`b`.`plannedwidth`,2) AS `planned_width`,round(`b`.`plannedlength`,2) AS `planned_length`,round(`b`.`plannedweight`,2) AS `planned_weight`,`b`.`inward_status` AS `inward_status`,`b`.`classification_tag` AS `classification_tag`,`b`.`enduser_tag_name` AS `enduser_tag_name`,`b`.`npartyid` AS `party_id` from (select `a`.`inwardid` AS `inwardid`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`processing_plan_date` AS `processing_plan_date`,curdate() AS `currentdate`,(to_days(curdate()) - to_days(`a`.`processing_plan_date`)) AS `coilage`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`fthickness` AS `fthickness`,`a`.`fwidth` AS `fwidth`,`a`.`flength` AS `flength`,`a`.`grossweight` AS `grossweight`,`a`.`Unprocessed_Weight` AS `Unprocessed_Weight`,`a`.`in_stock_weight` AS `in_stock_weight`,`a`.`inward_status` AS `inward_status`,`a`.`packet_id` AS `packet_id`,`a`.`thickness` AS `thickness`,`a`.`plannedwidth` AS `plannedwidth`,`a`.`plannedlength` AS `plannedlength`,`a`.`plannedweight` AS `plannedweight`,`a`.`process_status` AS `process_status`,`a`.`instruction_status` AS `instruction_status`,`a`.`classification_tag` AS `classification_tag`,`a`.`enduser_tag_name` AS `enduser_tag_name`,`a`.`actualweight` AS `actualweight`,`a`.`WIP_Weight` AS `WIP_Weight`,`a`.`Ready_to_weight` AS `Ready_to_weight`,`a`.`FG_Weight` AS `FG_Weight`,`a`.`siltcutcnt` AS `siltcutcnt`,`a`.`remarks` AS `remarks`,`a`.`npartyid` AS `npartyid` from (select `a`.`inwardid` AS `inwardid`,`a`.`coilnumber` AS `coilnumber`,`a`.`customerbatchid` AS `customerbatchid`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`fthickness` AS `fthickness`,`a`.`fwidth` AS `fwidth`,`a`.`flength` AS `flength`,`a`.`grossweight` AS `grossweight`,`a`.`Unprocessed_Weight` AS `Unprocessed_Weight`,`a`.`in_stock_weight` AS `in_stock_weight`,`a`.`inward_status` AS `inward_status`,`a`.`packet_id` AS `packet_id`,`a`.`thickness` AS `thickness`,`a`.`plannedwidth` AS `plannedwidth`,`a`.`plannedlength` AS `plannedlength`,`a`.`plannedweight` AS `plannedweight`,`a`.`process_status` AS `process_status`,`a`.`instruction_status` AS `instruction_status`,`a`.`classification_tag` AS `classification_tag`,`a`.`enduser_tag_name` AS `enduser_tag_name`,`a`.`actualweight` AS `actualweight`,`a`.`WIP_Weight` AS `WIP_Weight`,`a`.`Ready_to_weight` AS `Ready_to_weight`,`a`.`FG_Weight` AS `FG_Weight`,`a`.`parentgroupid` AS `parentgroupid`,`a`.`siltcutcnt` AS `siltcutcnt`,`a`.`remarks` AS `remarks`,`a`.`npartyid` AS `npartyid`,`a`.`processing_plan_date` AS `processing_plan_date` from (select `parent`.`inwardentryid` AS `inwardid`,`parent`.`coilnumber` AS `coilnumber`,`parent`.`customerbatchid` AS `customerbatchid`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `parent`.`nmatid`)) AS `material_desc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `parent`.`materialgradeid`)) AS `material_grade`,'' AS `fthickness`,'' AS `fwidth`,'' AS `flength`,'' AS `grossweight`,'' AS `Unprocessed_Weight`,'' AS `in_stock_weight`,'' AS `inward_status`,`child`.`instructionid` AS `packet_id`,`parent`.`fthickness` AS `thickness`,`child`.`plannedwidth` AS `plannedwidth`,`child`.`plannedlength` AS `plannedlength`,`child`.`plannedweight` AS `plannedweight`,(select `aspen`.`product_process`.`processname` from `aspen`.`product_process` where (`aspen`.`product_process`.`processid` = `child`.`processid`)) AS `process_status`,(select `aspen`.`product_status`.`statusname` from `aspen`.`product_status` where (`aspen`.`product_status`.`statusid` = `child`.`status`)) AS `instruction_status`,(select `aspen`.`product_packet_classification`.`classification_name` from `aspen`.`product_packet_classification` where (`aspen`.`product_packet_classification`.`classification_id` = `child`.`packet_classification_id`)) AS `classification_tag`,(select `aspen`.`product_enduser_tags`.`tag_name` from `aspen`.`product_enduser_tags` where (`aspen`.`product_enduser_tags`.`tag_id` = `child`.`enduser_tag_id`)) AS `enduser_tag_name`,`child`.`actualweight` AS `actualweight`,'' AS `WIP_Weight`,'' AS `Ready_to_weight`,'' AS `FG_Weight`,`child`.`parentgroupid` AS `parentgroupid`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt`,'' AS `remarks`,`parent`.`npartyid` AS `npartyid`,(select distinct date_format(`instt`.`createdon`,'%Y-%m-%d') from `aspen`.`product_instruction` `instt` where (`instt`.`inwardid` = `parent`.`inwardentryid`) order by `instt`.`createdon` limit 1) AS `processing_plan_date` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`status` = 2) and (`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` <> 4))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end))) union select `inwrd`.`inwardentryid` AS `inwardentryid`,`inwrd`.`coilnumber` AS `coilnumber`,`inwrd`.`customerbatchid` AS `customerbatchid`,(select `aspen`.`product_tblmatdescription`.`vdescription` from `aspen`.`product_tblmatdescription` where (`aspen`.`product_tblmatdescription`.`nmatid` = `inwrd`.`nmatid`)) AS `material_desc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `inwrd`.`materialgradeid`)) AS `material_grade`,`inwrd`.`fthickness` AS `fthickness`,`inwrd`.`fwidth` AS `fwidth`,`inwrd`.`flength` AS `flength`,`inwrd`.`grossweight` AS `grossweight`,`inwrd`.`fpresent` AS `Unprocessed_Weight`,`inwrd`.`in_stock_weight` AS `in_stock_weight`,(select `aspen`.`product_status`.`statusname` from `aspen`.`product_status` where (`aspen`.`product_status`.`statusid` = `inwrd`.`vstatus`)) AS `inward_status`,'' AS `packet_id`,'' AS `thickness`,'' AS `plannedwidth`,'' AS `plannedlength`,'' AS `plannedweight`,'' AS `process_status`,'' AS `instruction_status`,'' AS `classification_tag`,'' AS `enduser_tag_name`,'' AS `actualweight`,(select sum(`a`.`plannedweight`) from (select `child`.`plannedweight` AS `plannedweight`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` = 2) and (`parent`.`coilnumber` = `inwrd`.`coilnumber`))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end)))) AS `WIP_Weight`,(select sum(`a`.`plannedweight`) from (select `child`.`plannedweight` AS `plannedweight`,(select count(distinct `inss`.`instructionid`) AS `cnt` from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `parent`.`inwardentryid`) and (`inss`.`status` <> 4) and (`inss`.`parentgroupid` = `child`.`groupid`))) AS `siltcutcnt` from (`aspen`.`product_tblinwardentry` `parent` join `aspen`.`product_instruction` `child`) where ((`child`.`isdeleted` = 0) and (`parent`.`inwardentryid` = `child`.`inwardid`) and (`child`.`status` = 3) and (`parent`.`coilnumber` = `inwrd`.`coilnumber`))) `a` where ((1 = 1) and (0 <> (case when (`a`.`siltcutcnt` > 0) then (1 = 2) else (1 = 1) end)))) AS `Ready_to_weight`,(select sum(`inss`.`actualweight`) from `aspen`.`product_instruction` `inss` where ((`inss`.`inwardid` = `inwrd`.`inwardentryid`) and (`inss`.`status` <> 4))) AS `FG_Weight`,0 AS `siltcutcnt`,NULL AS `parentgroupid`,`inwrd`.`remarks` AS `remarks`,`inwrd`.`npartyid` AS `npartyid`,(select distinct date_format(`instt`.`createdon`,'%Y-%m-%d') from `aspen`.`product_instruction` `instt` where (`instt`.`inwardid` = `inwrd`.`inwardentryid`) order by `instt`.`createdon` limit 1) AS `processing_plan_date` from `aspen`.`product_tblinwardentry` `inwrd` where (`inwrd`.`vstatus` = 2)) `a` order by `a`.`inwardid` desc,`a`.`packet_id`) `b` where (1 = 1);
+
+			CREATE  VIEW `aspen`.`yield_loss_ratio_view` AS select (select date_format(`rep`.`created_on`,'%d-%m-%Y') from `aspen`.`quality_inspection_report` `rep` where (`rep`.`plan_id` = `a`.`Plan_No`) limit 1) AS `PROCESS_DATE`,`a`.`COIL_NO` AS `COIL_NO`,`a`.`BATCH _NO` AS `BATCH _NO`,`a`.`mothercoilno` AS `mothercoilno`,`a`.`Plan_No` AS `Plan_No`,`a`.`material_desc` AS `material_desc`,`a`.`material_grade` AS `material_grade`,`a`.`THICKNESS` AS `THICKNESS`,`a`.`COIL_Width` AS `COIL_Width`,`a`.`COIL_WEIGHT` AS `COIL_WEIGHT`,`a`.`PLAN_WEIGHT` AS `PLAN_WEIGHT`,`a`.`TOTAL_FG_WEIGHT` AS `TOTAL_FG_WEIGHT`,`a`.`SCRAP WIDTH` AS `SCRAP WIDTH`,`a`.`SLITTING SCRAP (KGS)` AS `SLITTING SCRAP (KGS)`,`a`.`NCTL SCRAP (KGS)` AS `NCTL SCRAP (KGS)`,`a`.`TOTAL SCRAP QTY(KGS)` AS `TOTAL SCRAP QTY(KGS)`,`a`.`YEILD %` AS `YEILD %`,`a`.`YIELD LOSS%` AS `YIELD LOSS%`,`a`.`npartyid` AS `party_id` from (select `inward`.`inwardentryid` AS `inwardentryid`,`inward`.`coilnumber` AS `COIL_NO`,`inward`.`customerbatchid` AS `BATCH _NO`,`inward`.`customercoilid` AS `mothercoilno`,`part`.`part_details_id` AS `Plan_No`,(select `mate`.`vdescription` from `aspen`.`product_tblmatdescription` `mate` where (`mate`.`nmatid` = `inward`.`nmatid`)) AS `material_desc`,(select `aspen`.`product_material_grades`.`gradename` from `aspen`.`product_material_grades` where (`aspen`.`product_material_grades`.`gradeid` = `inward`.`materialgradeid`)) AS `material_grade`,`inward`.`fthickness` AS `THICKNESS`,`inward`.`fwidth` AS `COIL_Width`,`inward`.`fquantity` AS `COIL_WEIGHT`,round(sum(`instr`.`plannedweight`),2) AS `PLAN_WEIGHT`,(select round(sum(`instr22`.`actualweight`),2) from `aspen`.`product_instruction` `instr22` where ((`instr22`.`part_details_id` = `part`.`id`) and (`instr22`.`status` = 3))) AS `TOTAL_FG_WEIGHT`,'' AS `SCRAP WIDTH`,'' AS `SLITTING SCRAP (KGS)`,'' AS `NCTL SCRAP (KGS)`,'' AS `TOTAL SCRAP QTY(KGS)`,`part`.`actual_yield_loss_ratio` AS `YEILD %`,(100 - `part`.`actual_yield_loss_ratio`) AS `YIELD LOSS%`,`inward`.`npartyid` AS `npartyid` from ((`aspen`.`product_tblinwardentry` `inward` join `aspen`.`product_instruction` `instr`) join `aspen`.`product_part_details` `part`) where ((`inward`.`inwardentryid` = `instr`.`inwardid`) and (`instr`.`part_details_id` = `part`.`id`) and (`instr`.`status` in (3,4))) group by `inward`.`inwardentryid`,`inward`.`coilnumber`,`inward`.`customerbatchid`,`inward`.`customercoilid`,`part`.`part_details_id` order by `inward`.`inwardentryid` desc limit 1000) `a` where (1 = 1);

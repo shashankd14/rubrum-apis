@@ -70,5 +70,10 @@ public class PartyWiseListResponseDTO {
 	/** Inward type (Coil / Sheet). */
 	private String inwardType;
 
+	/** Location of the inward (location_master). */
+	private Integer locationId;
+
+	private String locationName;
+
 	private List<WIPChildListResponseDTO> instruction;
 }
