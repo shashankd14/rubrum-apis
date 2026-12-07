@@ -665,12 +665,12 @@ public class ReportsServiceImpl implements ReportsService {
             }
 
             addSheet(wb, "Inward_Report",
-                new Object[]{"CustomerName","CoilNumber","CustomerBatchId","ReceivedDate","MaterialDesc",
-                    "MaterialGrade","TDC No","Thickness","Width","Length","NetWeight",
+                new Object[]{"CustomerName","CoilNumber","CustomerBatchId","MotherCoilNo","ReceivedDate",
+                	"MaterialDesc", "MaterialGrade","TDC No","Thickness","Width","Length","NetWeight",
                     "customerinvoiceno","customerinvoicedate","InwardStatus"},
                 list,
                 kk -> new Object[]{
-                    kk.getCustomerName(), kk.getCoilnumber(), kk.getCustomerbatchid(),
+                    kk.getCustomerName(), kk.getCoilnumber(), kk.getCustomerbatchid(),kk.getMothercoilno(),
                     kk.getReceivedDate(), kk.getMaterialdesc(), kk.getMaterialGrade(), kk.getTdcNo(),
                     kk.getFthickness(), kk.getFwidth(), kk.getFlength(), kk.getNetWeight(),
                     kk.getCustomerinvoiceno(), kk.getCustomerinvoicedate(), kk.getInwardStatus()},
