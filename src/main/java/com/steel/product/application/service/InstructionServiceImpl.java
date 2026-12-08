@@ -446,7 +446,11 @@ public class InstructionServiceImpl implements InstructionService {
                 log.info("parent actual weight "+parentActualWeight);
                 parentInstruction.setActualWeight(parentActualWeight);
                 parentInstruction.setStatus(readyToDeliverStatus);
-                parentInstruction.setFinishedDate(new Date());
+                // stamp finish only once; later saves should move updatedOn, not finishedDate
+                if (parentInstruction.getFinishedDate() == null) {
+                    parentInstruction.setFinishedDate(new Date());
+                    parentInstruction.setFinishedBy(userId);
+                }
                 log.info("saving parent instruction id " + parentInstruction.getInstructionId());
                 instructionRepository.save(parentInstruction);
             }

@@ -412,7 +412,7 @@ public class InwardEntryController {
 			parent.setInwardEntryId(result[1] != null ? (Integer) result[1] : null);
 			parent.setCoilNumber(result[2] != null ? (String) result[2] : null);
 			parent.setCustomerBatchId(result[3] != null ? (String) result[3] : null);
-			parent.setCoilAge( result[4] != null ? (Integer) result[4] : null);
+			parent.setCoilAge(result[4] != null ? ((Number) result[4]).intValue() : 0);
 			parent.setPartyName(result[5] != null ? (String) result[5] : null);
 			parent.setInwardStatus( result[6] != null ? (String) result[6] : null);
 			parent.setMaterialDesc(result[7] != null ? (String) result[7] : null);

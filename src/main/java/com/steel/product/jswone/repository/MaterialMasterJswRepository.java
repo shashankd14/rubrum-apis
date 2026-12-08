@@ -104,7 +104,7 @@ public interface MaterialMasterJswRepository
 			+ " and mat.form_id =21 "
 			+ " and mat.thickness = :thickness "
 			+ " and mat.width = :width "
-			+ " order by mat.mm_id", nativeQuery = true)
+			+ " order by mat.length", nativeQuery = true)
 	List<Object[]> findMatchingMmidsForCoil(@Param("brandId") Integer brandId,
 			@Param("subGradeId") Integer subGradeId,
 			@Param("gradeId") Integer gradeId,
