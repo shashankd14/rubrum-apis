@@ -426,10 +426,12 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 		WIP_SORT_COLUMNS.put("thickness", "fthickness");
 		WIP_SORT_COLUMNS.put("fwidth", "fwidth");
 		WIP_SORT_COLUMNS.put("width", "fwidth");
+		WIP_SORT_COLUMNS.put("age", "coilage");
+		WIP_SORT_COLUMNS.put("coilage", "coilage");
 	}
 
 	/**
-	 * Page request for the WIP list. Sorting is allowed on coil number, customer batch id, thickness and width
+	 * Page request for the WIP list. Sorting is allowed on coil number, customer batch id, thickness, width and age
 	 * (sortOrder: ASC/DESC or ascend/descend); anything else falls back to latest inward first.
 	 */
 	private Pageable wipPageable(SearchListPageRequest req) {
@@ -535,7 +537,22 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 		}
 		return wipQtyMap;
 	}
-	
+
+	@Override
+	public Map<String, String> getWipQtyByCoilNumbersFromBaseTables(List<String> coilNumbers) {
+		Map<String, String> wipQtyMap = new HashMap<>();
+		if (CollectionUtils.isEmpty(coilNumbers)) {
+			return wipQtyMap;
+		}
+		for (Object[] row : inwdEntryRepo.wipQtyByCoilNumbers(coilNumbers)) {
+			if (row[0] != null) {
+				// putIfAbsent: keep the first value if a coil number appears on more than one inward
+				wipQtyMap.putIfAbsent((String) row[0], row[1] != null ? row[1].toString() : null);
+			}
+		}
+		return wipQtyMap;
+	}
+
 	@Override
 	public List<InwardEntryResponseDto> findAllInwards() {
 		return inwdEntryRepo.findAll().stream()

@@ -144,11 +144,7 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 	// pageable sort with the first alias it finds; and there must be no "order by" in the query text, or Spring appends
 	// the sort with a comma instead of "order by".
 
-	String DC_LIST_FROM = " from product_tbl_delivery_details dc"
-			+ " join product_instruction ins on ins.deliveryid = dc.deliveryid"
-			+ " join product_tblinwardentry inw on inw.inwardentryid = ins.inwardid"
-			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
-			+ " where ifnull(dc.isdeleted, 0) = 0"
+	String DC_LIST_FILTERS = ""
 			// concat() instead of Spring's %:param% syntax: searchText is also used in a plain "=" comparison,
 			// and Spring Data mis-binds a parameter used both ways
 			+ " and (:searchText = ''"
@@ -158,7 +154,28 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			+ " and (:partyIdsFlag = false or inw.npartyid in (:partyIds))"
 			+ " and (:locationIdsFlag = false or inw.location_id in (:locationIds)) ";
 
-	/** Page of DC ids. Sortable columns: deliveryid, coilnumber, customerbatchid, createdon. */
+	String DC_LIST_FROM = " from product_tbl_delivery_details dc"
+			+ " join product_instruction ins on ins.deliveryid = dc.deliveryid"
+			+ " join product_tblinwardentry inw on inw.inwardentryid = ins.inwardid"
+			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
+			+ " where ifnull(dc.isdeleted, 0) = 0"
+			+ DC_LIST_FILTERS;
+
+	/** DCs that have at least one packet matching the list filters (same DCs as DC_LIST_FROM, one row each). */
+	String DC_HAS_MATCHING_PACKET = " from product_tbl_delivery_details dc"
+			+ " where ifnull(dc.isdeleted, 0) = 0"
+			// NO_SEMIJOIN: otherwise MySQL materializes every delivered packet (~380k rows) before checking any DC;
+			// as a per-DC check it uses the product_instruction.deliveryid index
+			+ " and exists (select /*+ NO_SEMIJOIN() */ 1 from product_instruction ins"
+			+ " join product_tblinwardentry inw on inw.inwardentryid = ins.inwardid"
+			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
+			+ " where ins.deliveryid = dc.deliveryid"
+			+ DC_LIST_FILTERS + ")";
+
+	/**
+	 * Page of DC ids when sorting by coilnumber or customerbatchid: those sort keys are built per DC with group_concat,
+	 * so every matching DC has to be grouped. For deliveryid / createdon use listDeliveryIdsByDcColumns (much cheaper).
+	 */
 	@Query(value = "select deliveryid, coilnumber, customerbatchid, createdon from ("
 			+ " select dc.deliveryid, dc.createdon,"
 			+ " group_concat(distinct inw.coilnumber separator ', ') as coilnumber,"
@@ -166,9 +183,25 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			+ DC_LIST_FROM
 			+ " group by dc.deliveryid, dc.createdon"
 			+ " ) dc where 1=1 ",
-		countQuery = "select count(distinct dc.deliveryid) " + DC_LIST_FROM,
+		countQuery = "select count(*) " + DC_HAS_MATCHING_PACKET,
 		nativeQuery = true)
 	Page<Object[]> listAllDeliveryList(
+			@Param("searchText") String searchText,
+			@Param("partyIds") List<Integer> partyIds,
+			@Param("partyIdsFlag") boolean partyIdsFlag,
+			@Param("locationIds") List<Integer> locationIds,
+			@Param("locationIdsFlag") boolean locationIdsFlag,
+			Pageable pageable);
+
+	/**
+	 * Page of DC ids sorted by DC columns only (deliveryid, createdon): reads DCs directly and checks for a matching
+	 * packet with EXISTS, so MySQL can stop after one page instead of grouping every DC.
+	 * Column 0 is deliveryid (the only column the controller reads).
+	 */
+	@Query(value = "select dc.deliveryid, dc.createdon " + DC_HAS_MATCHING_PACKET,
+		countQuery = "select count(*) " + DC_HAS_MATCHING_PACKET,
+		nativeQuery = true)
+	Page<Object[]> listDeliveryIdsByDcColumns(
 			@Param("searchText") String searchText,
 			@Param("partyIds") List<Integer> partyIds,
 			@Param("partyIdsFlag") boolean partyIdsFlag,

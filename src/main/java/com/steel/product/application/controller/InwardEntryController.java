@@ -448,28 +448,7 @@ public class InwardEntryController {
 		}
 	}
 
-	// null-safe converters for native query columns (MySQL may return Integer/Long/BigInteger/Float/Double/BigDecimal)
-	private static Integer toInt(Object v) {
-		return v != null ? ((Number) v).intValue() : null;
-	}
-
-	private static Float toFloat(Object v) {
-		return v != null ? ((Number) v).floatValue() : null;
-	}
-
-	private static String toStr(Object v) {
-		return v != null ? v.toString() : null;
-	}
-
-	private static java.math.BigDecimal toThreeDecimals(Object value) {
-		if (value == null) {
-			return java.math.BigDecimal.ZERO.setScale(3);
-		}
-		return new java.math.BigDecimal(value.toString())
-				.divide(java.math.BigDecimal.valueOf(1000))
-				.setScale(3, java.math.RoundingMode.HALF_UP);
-	}
-
+	/*
 	//  This is for Inward List
 	@GetMapping({ "/listOLD/{pageNo}/{pageSize}" })
 	public ResponseEntity<Object> findAllWithPagination(@PathVariable int pageNo, @PathVariable int pageSize,
@@ -490,30 +469,44 @@ public class InwardEntryController {
 		response.put("totalItems", pageResult.getTotalElements());
 		response.put("totalPages", pageResult.getTotalPages());
 		return new ResponseEntity<Object>(response, HttpStatus.OK);
-	}
+	}*/
 	
 	@PostMapping({ "/wiplist" })
 	public ResponseEntity<Object> wiplist(@RequestBody SearchListPageRequest request) {
 		log.info("in wiplist ");
+		long startMs = System.currentTimeMillis();
 		Map<String, Object> response = new HashMap<>();
+		String searchText = request.getSearchText() != null ? request.getSearchText().trim() : "";
+		request.setSearchText(searchText);
+		// A numeric search is tried as a plan (instruction) id first; if no plan matches, or the text is not a number
+		// (coil number, batch id, invoice no, party, material), use the normal WIP search.
 		Page<Object[]> packetsList1 = null;
-		if (request.getSearchText() != null && request.getSearchText().length() > 0) {
+		boolean planIdSearch = false;
+		if (searchText.matches("\\d+")) {
 			packetsList1 = inwdEntrySvc.wipInwardIdListPlanId(request);
-		} else {
+			planIdSearch = packetsList1.getTotalElements() > 0;
+		}
+		if (!planIdSearch) {
 			packetsList1 = inwdEntrySvc.listWIPInwards(request);
 		}
 
+		long pageMs = System.currentTimeMillis();
 		List<Integer> inwardIdList = new ArrayList<>();
 		for (Object[] result : packetsList1) {
-			Integer inwardId = (result[0] != null ? (Integer) result[0] : null);
+			Integer inwardId = toInt(result[0]);
 			inwardIdList.add(inwardId);
 		}
 		List<Object[]> packetsList = null;
-		if (request.getSearchText() != null && request.getSearchText().length() > 0) {
-			packetsList = inwdEntrySvc.wipListNewQueryWithPlanId(request.getSearchText());
+		if (planIdSearch) {
+			packetsList = inwdEntrySvc.wipListNewQueryWithPlanId(searchText);
 		} else {
 			packetsList = inwdEntrySvc.wipListNewQuery(inwardIdList);
 		}
+		long packetsMs = System.currentTimeMillis();
+		List<String> coilNumbers = packetsList.stream().map(r -> (String) r[2]).filter(Objects::nonNull).distinct()
+				.collect(Collectors.toList());
+		Map<String, String> wipQtyMap = inwdEntrySvc.getWipQtyByCoilNumbersFromBaseTables(coilNumbers);
+		long wipQtyMs = System.currentTimeMillis();
 		Map<Integer, String> userMap = userInfoService.getAllActiveUserNameMap();
 
 		Map<Integer, WIPListResponseDTO> inwardMap = new LinkedHashMap<>();
@@ -521,10 +514,10 @@ public class InwardEntryController {
 		for (Object[] result : packetsList) {
 			WIPChildListResponseDTO child = new WIPChildListResponseDTO();
 			WIPListResponseDTO parent = new WIPListResponseDTO();
-			parent.setInwardEntryId(result[1] != null ? (Integer) result[1] : null);
+			parent.setInwardEntryId(toInt(result[1]));
 			parent.setCoilNumber(result[2] != null ? (String) result[2] : null);
 			parent.setCustomerBatchId(result[3] != null ? (String) result[3] : null);
-			parent.setCoilAge( result[4] != null ? (Integer) result[4] : null);
+			parent.setCoilAge( toInt(result[4]));
 			parent.setPartyName(result[5] != null ? (String) result[5] : null);
 			parent.setInwardStatus( result[6] != null ? (String) result[6] : null);
 			parent.setMaterialDesc(result[7] != null ? (String) result[7] : null);
@@ -535,25 +528,27 @@ public class InwardEntryController {
 			parent.setFThickness(result[12] != null ? (Float) result[12] : null);
 			parent.setFWidth(result[13] != null ? (Float) result[13] : null);
 			parent.setFpresent(result[14] != null ? (Float) result[14] : null);
-			parent.setGrossWeight(result[15] != null ? (Float) result[15] : null);
+			//parent.setGrossWeight(result[15] != null ? (Float) result[15] : null);
 
-			parent.setCreatedByName(userMap.get(result[32] != null ? (Integer) result[32] : 0));
-			if (result[33] != null && !result[33].toString().trim().isEmpty()) {
+			parent.setCreatedByName(userMap.get(result[32] != null ? toInt(result[32]) : 0));
+			String wipQty = parent.getCoilNumber() != null ? wipQtyMap.get(parent.getCoilNumber()) : null;
+			if (wipQty != null && !wipQty.trim().isEmpty()) {
 				try {
-					parent.setWipQty(Float.parseFloat(result[33].toString().trim()));
+					parent.setWipQty(Float.parseFloat(wipQty.trim()));
+					parent.setGrossWeight(Float.parseFloat(wipQty.trim()));
 				} catch (NumberFormatException e) {
-					log.warn("Invalid wipQty '{}' for coil {}", result[33], parent.getCoilNumber());
+					log.warn("Invalid wipQty '{}' for coil {}", wipQty, parent.getCoilNumber());
 				}
 			}
 
-			child.setInstructionId(result[0] != null ? (Integer) result[0] : null);
+			child.setInstructionId(toInt(result[0]));
 			child.setActualLength(result[16] != null ? (Float) result[16] : null);
-			child.setActualNoOfPieces(result[17] != null ? (Integer) result[17] : null);
+			child.setActualNoOfPieces(toInt(result[17]));
 			child.setActualWeight(result[18] != null ? (Float) result[18] : null);
 			child.setActualWidth(result[19] != null ? (Float) result[19] : null);
 			child.setInstructionDate(result[21] != null ? (Date) result[21] : null);
 			child.setPlannedLength(result[22] != null ? (Float) result[22] : null);
-			child.setPlannedNoOfPieces(result[23] != null ? (Integer) result[23] : null);
+			child.setPlannedNoOfPieces(toInt(result[23]));
 			child.setPlannedWeight(result[24] != null ? (Float) result[24] : null);
 			child.setPlannedWidth(result[25] != null ? (Float) result[25] : null);
 			child.setAdditionalWeight( result[26] != null ? ((Number) result[26]).floatValue() : null);
@@ -576,6 +571,9 @@ public class InwardEntryController {
 		}
 		List<WIPListResponseDTO> inwardList = new ArrayList<>(inwardMap.values());
 		log.info("In wiplist === " + inwardIdList);
+		log.info("wiplist timings ms: page={}, packets={}, wipQty={}, total={}", pageMs - startMs, packetsMs - pageMs,
+				wipQtyMs - packetsMs,
+				System.currentTimeMillis() - startMs);
 		response.put("content", inwardList);
 		response.put("currentPage", packetsList1.getNumber());
 		response.put("totalItems", packetsList1.getTotalElements());
@@ -781,4 +779,27 @@ public class InwardEntryController {
 		}
 		return error.getDefaultMessage();
 	}
+
+	// null-safe converters for native query columns (MySQL may return Integer/Long/BigInteger/Float/Double/BigDecimal)
+	private static Integer toInt(Object v) {
+		return v != null ? ((Number) v).intValue() : null;
+	}
+
+	private static Float toFloat(Object v) {
+		return v != null ? ((Number) v).floatValue() : null;
+	}
+
+	private static String toStr(Object v) {
+		return v != null ? v.toString() : null;
+	}
+
+	private static java.math.BigDecimal toThreeDecimals(Object value) {
+		if (value == null) {
+			return java.math.BigDecimal.ZERO.setScale(3);
+		}
+		return new java.math.BigDecimal(value.toString())
+				.divide(java.math.BigDecimal.valueOf(1000))
+				.setScale(3, java.math.RoundingMode.HALF_UP);
+	}
+
 }

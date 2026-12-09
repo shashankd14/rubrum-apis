@@ -57,6 +57,9 @@ public interface InwardEntryService {
 
 	Map<String, String> getWipQtyByCoilNumbers(List<String> coilNumbers);
 
+	/** Same values as getWipQtyByCoilNumbers, but read from the base tables instead of stock_summary_report_vw. */
+	Map<String, String> getWipQtyByCoilNumbersFromBaseTables(List<String> coilNumbers);
+
 	Page<Object[]> listWIPInwards(SearchListPageRequest searchListPageRequest);
 
 	Page<Object[]> wipInwardIdListPlanId(SearchListPageRequest searchListPageRequest);

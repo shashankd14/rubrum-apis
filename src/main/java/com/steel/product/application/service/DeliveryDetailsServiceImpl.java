@@ -386,10 +386,16 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
 		boolean partyIdsFlag = !partyIds.isEmpty();
 		boolean locationIdsFlag = !locationIds.isEmpty();
 		// MySQL rejects "in ()", so an unused filter list gets a dummy value (the flag disables the filter)
-		return deliveryDetailsRepo.listAllDeliveryList(searchText != null ? searchText.trim() : "",
-				partyIdsFlag ? partyIds : java.util.Collections.singletonList(-1), partyIdsFlag,
-				locationIdsFlag ? locationIds : java.util.Collections.singletonList(-1), locationIdsFlag,
-				pageable);
+		String search = searchText != null ? searchText.trim() : "";
+		List<Integer> partyIdParam = partyIdsFlag ? partyIds : java.util.Collections.singletonList(-1);
+		List<Integer> locationIdParam = locationIdsFlag ? locationIds : java.util.Collections.singletonList(-1);
+		if ("coilnumber".equals(column) || "customerbatchid".equals(column)) {
+			// these sort keys are per-DC group_concat values, so all matching DCs must be grouped
+			return deliveryDetailsRepo.listAllDeliveryList(search, partyIdParam, partyIdsFlag, locationIdParam,
+					locationIdsFlag, pageable);
+		}
+		return deliveryDetailsRepo.listDeliveryIdsByDcColumns(search, partyIdParam, partyIdsFlag, locationIdParam,
+				locationIdsFlag, pageable);
 	}
 
 	@Override

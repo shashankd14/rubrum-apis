@@ -323,7 +323,11 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_material_grades grade on grade.gradeid = inw.materialgradeid"
 			+ " where inw.isdeleted = 0"
 			+ " and (:partyIdsFlag = false or inw.npartyid in (:partyIds))"
-			+ " and (:locationIdsFlag = false or inw.location_id in (:locationIds)) ";
+			+ " and (:locationIdsFlag = false or inw.location_id in (:locationIds)) "
+			// same rule as the packet query (WIP_PACKET_NOT_SPLIT): a packet slit/cut further is not WIP. Without it,
+			// inwards whose open packets are all split were paged and counted but then showed nothing (short pages).
+			+ " and not exists (select 1 from product_instruction x"
+			+ " where x.inwardid = inw.inwardentryid and x.parentgroupid = ins.groupid and x.status != 4) ";
 
 	@Query(value = WIP_INWARD_SELECT + WIP_INWARD_FROM
 			+ " and (case when :materialFilterValue > 0 then inw.nmatid = :materialFilterValue else 1=1 end)"
@@ -393,46 +397,95 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	 * 7 material, 8 gradename, 9 subgradename, 10 mm_id, 11 flength, 12 fthickness, 13 fwidth, 14 fpresent, 15 grossweight,
 	 * 16 actuallength, 17 actualnoofpieces, 18 actualweight, 19 actualwidth, 20 createdon, 21 instructiondate, 22 plannedlength,
 	 * 23 plannednoofpieces, 24 plannedweight, 25 plannedwidth, 26 additional_weight, 27 classification_tag,
-	 * 28 enduser_tag_name, 29 packetstatus, 30 processname, 31 sono, 32 createdby, 33 wipqty (stock_summary_report_vw)
+	 * 28 enduser_tag_name, 29 packetstatus, 30 processname, 31 sono, 32 createdby, 33 wipqty (always null here:
+	 * filled in by the controller via getWipQtyByCoilNumbers, so the heavy stock_summary_report_vw is read once
+	 * for the page's coils instead of once per packet row).
 	 * Aspen has no sub grade / additional weight / sales order, so those are returned empty.
+	 * All lookup tables are joined on their primary keys, so the joins add no duplicate rows.
+	 * Packets that have been slit / cut further (an active instruction whose parentgroupid is this packet's
+	 * groupid) are excluded with NOT EXISTS, the same rule as the old "siltcutcnt > 0" filter.
 	 */
-	String WIP_PACKET_SELECT = "select instructionid, inwardentryid, coilnumber, customerbatchid, coilage, partyname, inwardstatus, material, gradename, subgradename, mm_id,"
-			+ " flength, fthickness, fwidth, fpresent, grossweight, actuallength, actualnoofpieces, actualweight, actualwidth, createdon, instructiondate,"
-			+ " plannedlength, plannednoofpieces, plannedweight, plannedwidth, additional_weight, classification_tag, enduser_tag_name, packetstatus,"
-			+ " processname, sono, createdby, wipqty"
-			+ " from ("
-			+ " select distinct parent.inwardentryid, parent.customerbatchid, mat.material_Code as mm_id, party.partyname, parent.coilnumber,"
-			+ " DATEDIFF(curdate(), date_format(parent.dreceiveddate, '%Y-%m-%d')) coilage,"
-			+ " (select stts.statusname from product_status stts where stts.statusid = parent.vstatus limit 1) as inwardstatus,"
-			+ " mat.vdescription as material, grade.gradename as gradename, CAST(NULL AS CHAR) as subgradename,"
-			+ " (select s.wipqty from stock_summary_report_vw s where s.coilnumber = parent.coilnumber limit 1) as wipqty,"
+	String WIP_PACKET_SELECT = "select child.instructionid, parent.inwardentryid, parent.coilnumber, parent.customerbatchid,"
+			+ " DATEDIFF(curdate(), date_format(parent.dreceiveddate, '%Y-%m-%d')) as coilage,"
+			+ " party.partyname, pstts.statusname as inwardstatus, mat.vdescription as material, grade.gradename as gradename,"
+			+ " CAST(NULL AS CHAR) as subgradename, mat.material_Code as mm_id,"
 			+ " parent.flength, parent.fthickness, parent.fwidth, parent.fpresent, parent.grossweight,"
-			+ " child.instructionid, child.actuallength, child.actualnoofpieces, child.actualweight, child.actualwidth, child.createdon,"
+			+ " child.actuallength, child.actualnoofpieces, child.actualweight, child.actualwidth, child.createdon,"
 			+ " child.instructiondate, child.plannedlength, child.plannednoofpieces, child.plannedweight, child.plannedwidth,"
 			+ " CAST(NULL AS DECIMAL(15,3)) as additional_weight,"
-			+ " (select classification_name from product_packet_classification where classification_id = child.packet_classification_id) as classification_tag,"
-			+ " (select tag_name from product_enduser_tags where tag_id = child.enduser_tag_id) as enduser_tag_name,"
-			+ " (select stts.statusname from product_status stts where stts.statusid = child.status limit 1) as packetstatus,"
-			+ " (select process.processname from product_process process where process.processid = child.processid) as processname,"
-			+ " ' ' as sono, parent.createdby,"
-			+ " (select count(distinct a.instructionid) from product_instruction a where a.inwardid = parent.inwardentryid and a.status != 4 and a.parentgroupid = child.groupid) as siltcutcnt"
+			+ " pc.classification_name as classification_tag, et.tag_name as enduser_tag_name,"
+			+ " cstts.statusname as packetstatus, process.processname as processname,"
+			+ " ' ' as sono, parent.createdby, CAST(NULL AS CHAR) as wipqty"
 			+ " from product_tblinwardentry parent"
 			+ " join product_tblpartydetails party on party.npartyid = parent.npartyid"
 			+ " left join product_tblmatdescription mat on mat.nmatid = parent.nmatid"
-			+ " left join product_material_grades grade on grade.gradeid = parent.materialgradeid ";
+			+ " left join product_material_grades grade on grade.gradeid = parent.materialgradeid"
+			+ " left join product_status pstts on pstts.statusid = parent.vstatus ";
+
+	String WIP_PACKET_LOOKUPS = " left join product_packet_classification pc on pc.classification_id = child.packet_classification_id"
+			+ " left join product_enduser_tags et on et.tag_id = child.enduser_tag_id"
+			+ " left join product_status cstts on cstts.statusid = child.status"
+			+ " left join product_process process on process.processid = child.processid ";
+
+	String WIP_PACKET_NOT_SPLIT = " and not exists (select 1 from product_instruction a"
+			+ " where a.inwardid = parent.inwardentryid and a.parentgroupid = child.groupid and a.status != 4) ";
 
 	@Query(value = WIP_PACKET_SELECT
-			+ " left outer join product_instruction child on child.status = 2 and parent.inwardentryid = child.inwardid and child.isdeleted = 0"
+			+ " left join product_instruction child on child.inwardid = parent.inwardentryid and child.status = 2 and child.isdeleted = 0"
+			+ WIP_PACKET_LOOKUPS
 			+ " where parent.isdeleted = 0"
-			+ " and parent.inwardentryid in (:inwardIdList) order by FIELD(parent.inwardentryid, :inwardIdList)"
-			+ " ) a where 1=1 and case when siltcutcnt > 0 then 1=2 else 1=1 end", nativeQuery = true)
+			+ " and parent.inwardentryid in (:inwardIdList)"
+			+ WIP_PACKET_NOT_SPLIT
+			+ " order by FIELD(parent.inwardentryid, :inwardIdList), child.instructionid", nativeQuery = true)
 	List<Object[]> wipListNewQuery(@Param("inwardIdList") List<Integer> inwardIdList);
 
 	@Query(value = WIP_PACKET_SELECT
-			+ " join product_instruction child on child.status = 2 and parent.inwardentryid = child.inwardid and child.isdeleted = 0"
+			+ " join product_instruction child on child.inwardid = parent.inwardentryid and child.status = 2 and child.isdeleted = 0"
+			+ WIP_PACKET_LOOKUPS
 			+ " where parent.isdeleted = 0"
 			+ " and child.instructionid = :planId"
-			+ " ) a where 1=1 and case when siltcutcnt > 0 then 1=2 else 1=1 end", nativeQuery = true)
+			+ WIP_PACKET_NOT_SPLIT, nativeQuery = true)
 	List<Object[]> wipListNewQueryWithPlanId(@Param("planId") String planId);
+
+	/*
+	 * Same value as stock_summary_report_vw.wipqty, worked out from the base tables for just the given coils.
+	 * (The view builds wip_report_vw for every coil, which takes ~7-8 s.)
+	 *
+	 * The view's rule, step by step:
+	 *  - coil -> customer batch: the stock_report_vw row, i.e. an inward with vstatus != 4 and a non-empty coil number.
+	 *  - wipqty = SUM(wip_report_vw.wip_weight) for that customer batch, where wip_report_vw has
+	 *      a) one row per open packet (status 2, not deleted, not slit/cut further) with wip_weight 0, and
+	 *      b) one row per inward in that batch with vstatus = 2, with wip_weight = ROUND(W / 1000, 3), where W is the sum
+	 *         of plannedweight of open packets of all inwards with that inward's coil number (NULL when there are none).
+	 *  - So the result is the sum of the (b) values; when that is NULL it is 0 if any (a) row exists, else NULL.
+	 * A packet is "slit/cut further" when an instruction of the same inward with status != 4 has parentgroupid = its groupid.
+	 */
+	@Query(value = "select s.coilnumber,"
+			+ " case"
+			+ "   when b.wipqty is not null then b.wipqty"
+			+ "   when exists (select 1 from product_tblinwardentry p"
+			+ "       join product_instruction c on c.inwardid = p.inwardentryid and c.status = 2 and c.isdeleted = 0"
+			+ "       where p.customerbatchid = s.customerbatchid"
+			+ "       and not exists (select 1 from product_instruction x"
+			+ "           where x.inwardid = p.inwardentryid and x.parentgroupid = c.groupid and x.status != 4)) then 0"
+			+ "   else null"
+			+ " end as wipqty"
+			+ " from product_tblinwardentry s"
+			+ " left join ("
+			+ "   select i.customerbatchid, sum(round(("
+			+ "       select sum(c.plannedweight) from product_tblinwardentry p"
+			+ "       join product_instruction c on c.inwardid = p.inwardentryid and c.status = 2 and c.isdeleted = 0"
+			+ "       where p.coilnumber = i.coilnumber"
+			+ "       and not exists (select 1 from product_instruction x"
+			+ "           where x.inwardid = p.inwardentryid and x.parentgroupid = c.groupid and x.status != 4)"
+			+ "     ) / 1000, 3)) as wipqty"
+			+ "   from product_tblinwardentry i"
+			+ "   where i.vstatus = 2 and i.customerbatchid in ("
+			+ "       select s2.customerbatchid from product_tblinwardentry s2"
+			+ "       where s2.coilnumber in (:coilNumbers) and s2.vstatus != 4)"
+			+ "   group by i.customerbatchid"
+			+ " ) b on b.customerbatchid = s.customerbatchid"
+			+ " where s.coilnumber in (:coilNumbers) and s.vstatus != 4 and s.coilnumber <> ''", nativeQuery = true)
+	List<Object[]> wipQtyByCoilNumbers(@Param("coilNumbers") List<String> coilNumbers);
 
 }

@@ -70,6 +70,7 @@ public class DeliveryDetailsController {
 	@PostMapping("/list")
 	public ResponseEntity<Object> findAllWithPagination(@RequestBody SearchListPageRequest request) {
 		log.info("in findAllDeliveryList ");
+		long startMs = System.currentTimeMillis();
 
 		Map<String, Object> response = new HashMap<>();
 		Page<Object[]> packetsList1 = deliveryDetailsService.listAllDeliveryList(request.getPageNo() != null ? request.getPageNo() : 1,
@@ -80,10 +81,15 @@ public class DeliveryDetailsController {
 		for (Object[] result : packetsList1) {
 			deliveryIdList.add(result[0] != null ? ((Number) result[0]).intValue() : null);
 		}
+		long pageMs = System.currentTimeMillis();
 		Map<Integer, String> userMap = userInfoService.getAllActiveUserNameMap();
+		long userMapMs = System.currentTimeMillis();
 
 		log.info("In findAllDeliveryList === " + deliveryIdList);
 		List<DeliveryPacketsDto> deliveryDetails = deliveryDetailsService.getDeliveryDetails(deliveryIdList, userMap);
+		long doneMs = System.currentTimeMillis();
+		log.info("delivery list timings ms: page+count={}, users={}, details={}, total={}", pageMs - startMs,
+				userMapMs - pageMs, doneMs - userMapMs, doneMs - startMs);
 
 		response.put("content", deliveryDetails);
 		response.put("currentPage", packetsList1.getNumber());
