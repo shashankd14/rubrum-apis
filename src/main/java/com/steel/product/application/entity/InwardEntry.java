@@ -149,7 +149,7 @@ public class InwardEntry {
 	private String parentCoilNumber;
 
 	@Column(name = "vparentbundlenumber")
-	private int vParentBundleNumber;
+	private Integer vParentBundleNumber;
 
 	@Column(name = "remarks")
 	private String remarks;
@@ -385,7 +385,7 @@ public class InwardEntry {
 	}
 
 	public int getvParentBundleNumber() {
-		return this.vParentBundleNumber;
+		return this.vParentBundleNumber == null ? 0 : this.vParentBundleNumber;
 	}
 
 	public void setvParentBundleNumber(int vParentBundleNumber) {
