@@ -472,6 +472,7 @@
 				CASE WHEN pi.finished_date IS NULL
 					 THEN DATEDIFF(CURDATE(), pi.createdon) END           AS ageing_of_job_work_release_days,
 				pi.finished_date                                          AS finished_date,
+				pi.edit_finish_date                                       AS edit_finish_date,             -- last FGtoFG edit of the finished packet
 				ie.npartyid 	as party_id
 
 			FROM product_instruction pi
@@ -740,6 +741,7 @@
 			COALESCE(u_grn.user_name,   ie.createdby)                 AS grn_created_by,
 			pi.createdon packet_createdon,
 			pi.finished_date                                          AS finished_date,
+			pi.edit_finish_date                                       AS edit_finish_date,             -- last FGtoFG edit of the finished packet
 			COALESCE(u_alloc.user_name, ap.allocation_by)             AS allocated_by,
 			COALESCE(u_jw.user_name,    pi.createdby)                 AS job_work_released_by,
 			CASE WHEN pi.finished_date IS NOT NULL
