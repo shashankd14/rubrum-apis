@@ -468,10 +468,11 @@
 				so.expected_delivery_date                                 AS planned_dispatch_timestamp,   -- no planned-dispatch column; using SO EDD
 				COALESCE(uc.user_name, pi.createdby)                      AS job_work_released_by,
 				CASE WHEN pi.finished_date IS NOT NULL
-					 THEN COALESCE(uu.user_name, pi.updatedby) END        AS finish_cutting_by,           -- approx: last updater after finish
+					 THEN COALESCE(uu.user_name, pi.finished_by, pi.updatedby) END AS finish_cutting_by,  -- finished_by; falls back to updatedby for old rows
 				CASE WHEN pi.finished_date IS NULL
 					 THEN DATEDIFF(CURDATE(), pi.createdon) END           AS ageing_of_job_work_release_days,
-				ie.npartyid 	as party_id 
+				pi.finished_date                                          AS finished_date,
+				ie.npartyid 	as party_id
 
 			FROM product_instruction pi
 			JOIN product_tblinwardentry ie             ON ie.inwardentryid = pi.inwardid
@@ -483,7 +484,7 @@
 			LEFT JOIN jsw_brand_master jb              ON jb.brand_id = mm.brand_id
 			LEFT JOIN product_packet_classification pc ON pc.classification_id = pi.packet_classification_id
 			LEFT JOIN admin_user uc                    ON uc.user_id = pi.createdby                       -- VERIFY admin_user PK / name column
-			LEFT JOIN admin_user uu                    ON uu.user_id = pi.updatedby                       -- VERIFY admin_user PK / name column
+			LEFT JOIN admin_user uu                    ON uu.user_id = COALESCE(pi.finished_by, pi.updatedby) -- VERIFY admin_user PK / name column
 			LEFT JOIN (SELECT party_id, MIN(ware_house_name) AS ware_house_name, MIN(city) AS city
 						 FROM jsw_warehouse_master GROUP BY party_id) wh ON wh.party_id = ie.npartyid
 			LEFT JOIN (SELECT instruction_id, MIN(so_child_id) AS so_child_id
@@ -738,10 +739,11 @@
 			so.refno                                                  AS so_id,
 			COALESCE(u_grn.user_name,   ie.createdby)                 AS grn_created_by,
 			pi.createdon packet_createdon,
+			pi.finished_date                                          AS finished_date,
 			COALESCE(u_alloc.user_name, ap.allocation_by)             AS allocated_by,
 			COALESCE(u_jw.user_name,    pi.createdby)                 AS job_work_released_by,
 			CASE WHEN pi.finished_date IS NOT NULL
-				 THEN COALESCE(u_fin.user_name, pi.updatedby) END     AS finish_cutting_by,           -- approx: last updater after finish
+				 THEN COALESCE(u_fin.user_name, pi.finished_by, pi.updatedby) END AS finish_cutting_by,  -- finished_by; falls back to updatedby for old rows
 			COALESCE(u_dc.user_name,    d.createdby)                  AS dc_created_by,
 			ie.npartyid 	as party_id
 		FROM product_instruction pi
@@ -765,7 +767,7 @@
 		LEFT JOIN admin_user u_grn                 ON u_grn.user_id   = ie.createdby               -- VERIFY admin_user PK / name column
 		LEFT JOIN admin_user u_alloc               ON u_alloc.user_id = ap.allocation_by
 		LEFT JOIN admin_user u_jw                  ON u_jw.user_id    = pi.createdby
-		LEFT JOIN admin_user u_fin                 ON u_fin.user_id   = pi.updatedby
+		LEFT JOIN admin_user u_fin                 ON u_fin.user_id   = COALESCE(pi.finished_by, pi.updatedby)
 		LEFT JOIN admin_user u_dc                  ON u_dc.user_id    = d.createdby
 		WHERE COALESCE(pi.isdeleted, 0) = 0
 		  AND NOT EXISTS (SELECT 1 FROM product_instruction c

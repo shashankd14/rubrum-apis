@@ -4,10 +4,10 @@ import lombok.Data;
 
 @Data
 public class MMIDReceiveVariant {
-
 	private String hsn;
 	private String tax;
 	private String mmid;
+	private String depth;
 	private String width;
 	private String length;
 	private String status;

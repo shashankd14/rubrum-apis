@@ -47,38 +47,41 @@ public class MaterialMasterFileDataDTO {
 	private String thickness;
 
 	@CsvBindByPosition(position = 13)
-	private String width;
+	private String depth;
 
 	@CsvBindByPosition(position = 14)
-	private String length;
+	private String width;
 
 	@CsvBindByPosition(position = 15)
-	private String oDiameter;
+	private String length;
 
 	@CsvBindByPosition(position = 16)
-	private String nb;
+	private String oDiameter;
 
 	@CsvBindByPosition(position = 17)
-	private String iDiameter;
+	private String nb;
 
 	@CsvBindByPosition(position = 18)
-	private String coatingtype;
+	private String iDiameter;
 
 	@CsvBindByPosition(position = 19)
-	private String spangletype;
+	private String coatingtype;
 
 	@CsvBindByPosition(position = 20)
-	private String colour;
+	private String spangletype;
 
 	@CsvBindByPosition(position = 21)
-	private String uom;
+	private String colour;
 
 	@CsvBindByPosition(position = 22)
-	private String hsn;
+	private String uom;
 
 	@CsvBindByPosition(position = 23)
-	private String tax;
+	private String hsn;
 
 	@CsvBindByPosition(position = 24)
+	private String tax;
+
+	@CsvBindByPosition(position = 25)
 	private String variantKey;
 }
