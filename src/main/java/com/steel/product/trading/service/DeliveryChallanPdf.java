@@ -298,8 +298,7 @@ public class DeliveryChallanPdf {
 		String upper = taxMethod.toUpperCase();
 		if (upper.contains("IGST") || upper.contains("INTER")) return true;
 		if (upper.contains("CGST") || upper.contains("SGST") || upper.contains("INTRA")) return false;
-		return has(shipToState) && has(godown.get("state"))
-				&& !String.valueOf(shipToState).trim().equalsIgnoreCase(String.valueOf(godown.get("state")).trim());
+		return IndianStates.differ(shipToState, godown.get("state"));
 	}
 
 	private static void detail(PdfPTable table, String label1, String value1, String label2, String value2) {

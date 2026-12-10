@@ -263,8 +263,7 @@ public class QuoteDocumentService {
 		String upper = taxMethod.toUpperCase();
 		if (upper.contains("IGST") || upper.contains("INTER")) return true;
 		if (upper.contains("CGST") || upper.contains("SGST") || upper.contains("INTRA")) return false;
-		return has(item.get("ship_to_state")) && has(item.get("l_state"))
-				&& !String.valueOf(item.get("ship_to_state")).trim().equalsIgnoreCase(String.valueOf(item.get("l_state")).trim());
+		return IndianStates.differ(item.get("ship_to_state"), item.get("l_state"));
 	}
 
 	private static void party(PdfPTable table, String label, String name, String address, String extra) {
