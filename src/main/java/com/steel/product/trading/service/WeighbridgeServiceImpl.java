@@ -77,10 +77,22 @@ public class WeighbridgeServiceImpl implements WeighbridgeService {
 		return response;
 	}
 
+	/** Sortable list columns and the entity property each orders by. */
+	private static final java.util.Map<String, String> WEIGHBRIDGE_SORT;
+	static {
+		java.util.Map<String, String> sort = new java.util.HashMap<>();
+		sort.put("id", "weighbridgeId");
+		sort.put("name", "weighbridgeName");
+		sort.put("city", "city");
+		sort.put("contact", "contactNo");
+		WEIGHBRIDGE_SORT = java.util.Collections.unmodifiableMap(sort);
+	}
+
 	@Override
 	public Page<WeighbridgeEntity> getWeighbridgeList(SearchRequest searchListPageRequest) {
 		log.debug("In getWeighbridgeList page ");
-		Pageable pageable = PageRequest.of((searchListPageRequest.getPageNo() - 1), searchListPageRequest.getPageSize(), Sort.by("weighbridgeId").descending());
+		Pageable pageable = ListSort.page(searchListPageRequest.getPageNo(), searchListPageRequest.getPageSize(),
+				searchListPageRequest.getSortColumn(), searchListPageRequest.getSortOrder(), WEIGHBRIDGE_SORT, Sort.by("weighbridgeId").descending());
 
 		if (searchListPageRequest.getSearchText() != null && searchListPageRequest.getSearchText().length() > 0) {
 			Page<WeighbridgeEntity> pageResult = weighbridgeRepository.findAllWithSearchText(searchListPageRequest.getSearchText(), pageable);

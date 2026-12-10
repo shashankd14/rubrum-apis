@@ -16,4 +16,10 @@ public class SearchRequest implements Serializable {
 
 	private Integer pageSize;
 
+	/** List column to sort by (each list accepts its own columns). */
+	private String sortColumn;
+
+	/** ASC or DESC. */
+	private String sortOrder;
+
 }

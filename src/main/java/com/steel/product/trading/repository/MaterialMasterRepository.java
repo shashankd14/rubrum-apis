@@ -19,7 +19,8 @@ public interface MaterialMasterRepository extends JpaRepository<MaterialMasterEn
 
 	@Query("select material from MaterialMasterEntity material where material.isDeleted is false and (material.itemHsnCode like %:searchText% or "
 			+ "material.itemCode like %:searchText% or material.itemGradeId like %:searchText% or "
-			+ "material.itemName like %:searchText% )")
+			+ "material.itemName like %:searchText% or material.displayName like %:searchText% or "
+			+ "material.brandName like %:searchText% or material.manufacturerName like %:searchText% )")
 	Page<MaterialMasterEntity> findAllWithSearchText(@Param("searchText") String searchText, Pageable pageable);
 
 	@Query("select material from MaterialMasterEntity material where material.isDeleted is false")
@@ -33,6 +34,17 @@ public interface MaterialMasterRepository extends JpaRepository<MaterialMasterEn
 	@Query("select material from MaterialMasterEntity material where material.isDeleted is false and material.itemCode = :itemCode and material.itemId not in :itemId")
 	List<MaterialMasterEntity> findByItemCode(@Param("itemCode") String itemCode, @Param("itemId") Integer itemId);
 	
+	/**
+	 * Other live materials with this item code (or item name) and the same make: the same manufacturer and brand,
+	 * blank counted as blank. The same item from another manufacturer or brand is a separate material (its own MM ID).
+	 */
+	@Query("select material from MaterialMasterEntity material where material.isDeleted is false and material.itemId <> :itemId "
+			+ "and (lower(trim(material.itemCode)) = lower(trim(:itemCode)) or lower(trim(material.itemName)) = lower(trim(:itemName))) "
+			+ "and lower(trim(coalesce(material.manufacturerName, ''))) = lower(trim(:manufacturerName)) "
+			+ "and lower(trim(coalesce(material.brandName, ''))) = lower(trim(:brandName))")
+	List<MaterialMasterEntity> findSameMake(@Param("itemCode") String itemCode, @Param("itemName") String itemName,
+			@Param("manufacturerName") String manufacturerName, @Param("brandName") String brandName, @Param("itemId") Integer itemId);
+
 	@Query("select material from MaterialMasterEntity material where material.isDeleted is false and material.itemName = :itemName")
 	List<MaterialMasterEntity> findByItemName(@Param("itemName") String itemName);
 

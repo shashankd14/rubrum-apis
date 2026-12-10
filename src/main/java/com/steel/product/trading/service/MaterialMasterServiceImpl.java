@@ -125,14 +125,8 @@ public class MaterialMasterServiceImpl implements MaterialMasterService {
 				}
 				if(oldEntity!=null && oldEntity.getItemId()>0) {
 					
-					List<MaterialMasterEntity> testItemName = materialMasterRepository.findByItemName(materialMasterEntity.getItemName(), oldEntity.getItemId());
-					if(testItemName!=null && testItemName.size()>0) {
-						return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Item Name already used\"}", header, HttpStatus.CONFLICT);
-					}
-					List<MaterialMasterEntity> testItemCode = materialMasterRepository.findByItemCode(materialMasterEntity.getItemCode(), oldEntity.getItemId());
-					if(testItemCode!=null && testItemCode.size()>0) {
-						return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Item Code already used\"}", header, HttpStatus.CONFLICT);
-					}
+					ResponseEntity<Object> duplicate = duplicateMaterial(materialMasterEntity, oldEntity.getItemId(), header);
+					if (duplicate != null) return duplicate;
 					materialMasterEntity.setUpdatedBy( materialMasterRequest.getUserId());
 					materialMasterEntity.setUpdatedOn(new Date());
 					materialMasterEntity.setCreatedBy(oldEntity.getCreatedBy());
@@ -149,14 +143,8 @@ public class MaterialMasterServiceImpl implements MaterialMasterService {
 					return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Please enter valid data\"}", header, HttpStatus.BAD_REQUEST);
 				}
 			} else {
-				List<MaterialMasterEntity> testItemName = materialMasterRepository.findByItemName(materialMasterEntity.getItemName());
-				if(testItemName!=null && testItemName.size()>0) {
-					return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Item Name already used\"}", header, HttpStatus.CONFLICT);
-				}
-				List<MaterialMasterEntity> testItemCode = materialMasterRepository.findByItemCode(materialMasterEntity.getItemCode());
-				if(testItemCode!=null && testItemCode.size()>0) {
-					return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Item Code already used\"}", header, HttpStatus.CONFLICT);
-				}
+				ResponseEntity<Object> duplicate = duplicateMaterial(materialMasterEntity, 0, header);
+				if (duplicate != null) return duplicate;
 				materialMasterEntity.setCreatedBy(materialMasterRequest.getUserId());
 				materialMasterEntity.setCreatedOn(new Date());
 				materialMasterEntity.setIsDeleted(false);
@@ -185,10 +173,53 @@ public class MaterialMasterServiceImpl implements MaterialMasterService {
 		return response;
 	}
 
+	/**
+	 * The same item may be saved once per make: an item code (or item name) may repeat only with another
+	 * manufacturer or brand, which gives it its own MM ID. Returns the CONFLICT answer, or null when it is not a duplicate.
+	 */
+	ResponseEntity<Object> duplicateMaterial(MaterialMasterEntity material, Integer itemId, HttpHeaders header) {
+		String manufacturer = material.getManufacturerName() == null ? "" : material.getManufacturerName().trim();
+		String brand = material.getBrandName() == null ? "" : material.getBrandName().trim();
+		List<MaterialMasterEntity> same = materialMasterRepository.findSameMake(material.getItemCode() == null ? "" : material.getItemCode(),
+				material.getItemName() == null ? "" : material.getItemName(), manufacturer, brand, itemId == null ? 0 : itemId);
+		if (same == null || same.isEmpty()) return null;
+		MaterialMasterEntity existing = same.get(0);
+		String make = manufacturer.isEmpty() && brand.isEmpty() ? "without a manufacturer or brand"
+				: "from " + (manufacturer.isEmpty() ? "" : manufacturer) + (!manufacturer.isEmpty() && !brand.isEmpty() ? " / " : "") + (brand.isEmpty() ? "" : brand);
+		String what = existing.getItemCode() != null && existing.getItemCode().trim().equalsIgnoreCase(material.getItemCode() == null ? "" : material.getItemCode().trim())
+				? "Item code " + existing.getItemCode().trim() : "Item name \"" + existing.getItemName() + "\"";
+		String message = what + " " + make + " already exists as MM ID " + existing.getItemId()
+				+ ". Edit that material, or enter a different manufacturer or brand.";
+		java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+		body.put("status", "fail");
+		body.put("message", message);
+		body.put("existingItemId", existing.getItemId());
+		// A JSON string like the other answers of save(): the Excel import reads the message from it.
+		String json;
+		try {
+			json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(body);
+		} catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+			json = "{\"status\": \"fail\", \"message\": \"This material already exists for the same manufacturer and brand.\"}";
+		}
+		return new ResponseEntity<>(json, header, HttpStatus.CONFLICT);
+	}
+
+	/** Sortable list columns and the entity property each orders by. */
+	private static final java.util.Map<String, String> MATERIAL_SORT;
+	static {
+		java.util.Map<String, String> sort = new java.util.HashMap<>();
+		sort.put("info", "itemName");
+		sort.put("code", "itemCode");
+		sort.put("grade", "itemGrade");
+		sort.put("date", "createdOn");
+		MATERIAL_SORT = java.util.Collections.unmodifiableMap(sort);
+	}
+
 	@Override
 	public Page<MaterialMasterEntity> getMaterialList(SearchRequest searchListPageRequest) {
 		log.debug("In getMaterialList page ");
-		Pageable pageable = PageRequest.of((searchListPageRequest.getPageNo() - 1), searchListPageRequest.getPageSize(), Sort.by("itemId").descending());
+		Pageable pageable = ListSort.page(searchListPageRequest.getPageNo(), searchListPageRequest.getPageSize(),
+				searchListPageRequest.getSortColumn(), searchListPageRequest.getSortOrder(), MATERIAL_SORT, Sort.by("itemId").descending());
 
 		if (searchListPageRequest.getSearchText() != null && searchListPageRequest.getSearchText().length() > 0) {
 			Page<MaterialMasterEntity> pageResult = materialMasterRepository.findAllWithSearchText(searchListPageRequest.getSearchText(), pageable);

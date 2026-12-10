@@ -26,7 +26,17 @@ public interface EQPRepository extends JpaRepository<EQPEntity, Integer> {
 			+ " and case when :searchText is not null and LENGTH(:searchText) >0 then (customer.customer_name like %:searchText% or customer.customer_nickname like %:searchText% or inward.enq_enquiry_from like %:searchText%) else 1=1 end " 
 			+ " and inward.enq_customer_id = ifnull(:customerId, inward.enq_customer_id) \r\n"
 			+ " and inward.enquiry_id = ifnull(:enquiryId, inward.enquiry_id) \r\n"
-			+ " and inward.enq_customer_id=customer.customer_id order by inward.enquiry_id desc ",
+			+ " and inward.enq_customer_id=customer.customer_id and :sortBy is not null order by "
+			+ "CASE WHEN :sortBy = 'id_asc' THEN inward.enquiry_id END ASC, CASE WHEN :sortBy = 'id_desc' THEN inward.enquiry_id END DESC, "
+			+ "CASE WHEN :sortBy = 'customer_asc' THEN COALESCE(NULLIF(customer.customer_name, ''), customer.customer_nickname) END ASC, "
+			+ "CASE WHEN :sortBy = 'customer_desc' THEN COALESCE(NULLIF(customer.customer_name, ''), customer.customer_nickname) END DESC, "
+			+ "CASE WHEN :sortBy = 'source_asc' THEN inward.enq_enquiry_from END ASC, CASE WHEN :sortBy = 'source_desc' THEN inward.enq_enquiry_from END DESC, "
+			+ "CASE WHEN :sortBy = 'qty_asc' THEN COALESCE(inward.quote_qty, inward.enq_qty) END ASC, CASE WHEN :sortBy = 'qty_desc' THEN COALESCE(inward.quote_qty, inward.enq_qty) END DESC, "
+			+ "CASE WHEN :sortBy = 'value_asc' THEN COALESCE(inward.quote_value, inward.enq_value) END ASC, CASE WHEN :sortBy = 'value_desc' THEN COALESCE(inward.quote_value, inward.enq_value) END DESC, "
+			+ "CASE WHEN :sortBy = 'date_asc' THEN COALESCE(inward.quote_enquiry_date, inward.enq_enquiry_date) END ASC, "
+			+ "CASE WHEN :sortBy = 'date_desc' THEN COALESCE(inward.quote_enquiry_date, inward.enq_enquiry_date) END DESC, "
+			+ "CASE WHEN :sortBy = 'status_asc' THEN inward.current_status END ASC, CASE WHEN :sortBy = 'status_desc' THEN inward.current_status END DESC, "
+			+ "inward.enquiry_id desc ",
 	countQuery = "SELECT count(inward.enquiry_id) "
 			+ " FROM trading_eqp inward, trading_customer_master customer \r\n"
 			+ " where inward.is_deleted = 0" 
@@ -35,10 +45,11 @@ public interface EQPRepository extends JpaRepository<EQPEntity, Integer> {
 			+ " and case when :searchText is not null and LENGTH(:searchText) >0 then (customer.customer_name like %:searchText% or customer.customer_nickname like %:searchText% or inward.enq_enquiry_from like %:searchText%) else 1=1 end " 
 			+ " and inward.enq_customer_id = ifnull(:customerId, inward.enq_customer_id) \r\n"
 			+ " and inward.enquiry_id = ifnull(:enquiryId, inward.enquiry_id) \r\n"
-			+ " and inward.enq_customer_id=customer.customer_id",
+			+ " and inward.enq_customer_id=customer.customer_id and :sortBy is not null",
 	nativeQuery = true)
 	Page<Object[]> findAllInwardsWithSearchText(@Param("enquiryId") Integer enquiryId, @Param("status") String status, 
-			@Param("customerId") Integer customerId, @Param("searchText") String searchText, @Param("dispatchOnly") boolean dispatchOnly, Pageable pageable);
+			@Param("customerId") Integer customerId, @Param("searchText") String searchText, @Param("dispatchOnly") boolean dispatchOnly,
+			@Param("sortBy") String sortBy, Pageable pageable);
 	
 	@Query(value = "SELECT inward.enquiry_id, inward.enq_customer_id, COALESCE(NULLIF(customer.customer_name, ''), customer.customer_nickname), inward.enq_enquiry_from, DATE_FORMAT(inward.enq_enquiry_date, '%d-%m-%y') enqenquirydate, "
 			+ " inward.enq_qty, inward.enq_value, inward.quote_enquiry_from,  "
@@ -70,10 +81,11 @@ public interface EQPRepository extends JpaRepository<EQPEntity, Integer> {
 	List<Object[]> findAllInwardsWiseData(@Param("enquiryIds") List<Integer> enquiryIds, @Param("status") String status);
 
 	@Query(value = "SELECT child.item_id, "
-			+ " COALESCE(child.volume, 0) * COALESCE(inward.total_inward_volume / NULLIF(inward.total_volume, 0), "
-			+ "   1 + COALESCE((COALESCE(inward.freight_charges, 0) + COALESCE(inward.insurance_amount, 0) + COALESCE(inward.loading_charges, 0) "
-			+ "   + COALESCE(inward.weightmen_charges, 0) + COALESCE(inward.other_charges, 0) + COALESCE(inward.cgst, 0) + COALESCE(inward.sgst, 0) "
-			+ "   + COALESCE(inward.igst, 0)) / NULLIF(inward.total_volume, 0), 0)) "
+			// Item value + its share of the charges. GST (cgst/sgst/igst) is input tax credit, not a cost,
+			// so it is left out; total_inward_volume is not used because it includes GST.
+			+ " COALESCE(child.volume, 0) * (1 + COALESCE((COALESCE(inward.freight_charges, 0) + COALESCE(inward.insurance_amount, 0) "
+			+ "   + COALESCE(inward.loading_charges, 0) + COALESCE(inward.weightmen_charges, 0) + COALESCE(inward.other_charges, 0)) "
+			+ "   / NULLIF(inward.total_volume, 0), 0)) "
 			// Recovery: freight deduction share + accepted debit note lines lower the item's cost.
 			+ "   - COALESCE(child.cost_reduction, 0), "
 			+ " child.net_weight "

@@ -35,7 +35,8 @@ public class DebitNoteController {
 			int pageSize = request.getPageSize() == null || request.getPageSize() < 1 ? 10 : Math.min(request.getPageSize(), 100);
 			long total = repository.count(request.getSearchText(), request.getVendorId(), request.getStatus());
 			Map<String, Object> body = new LinkedHashMap<>();
-			body.put("content", repository.list(request.getSearchText(), request.getVendorId(), request.getStatus(), pageNo, pageSize));
+			body.put("content", repository.list(request.getSearchText(), request.getVendorId(), request.getStatus(), pageNo, pageSize,
+					request.getSortColumn(), request.getSortOrder()));
 			body.put("totalItems", total);
 			body.put("totalPages", (total + pageSize - 1) / pageSize);
 			body.put("currentPage", pageNo);

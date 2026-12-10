@@ -21,4 +21,10 @@ public class EQPSearchRequest implements Serializable {
 
 	private Integer pageSize;
 
+	/** Column to sort by: id, customer, source, qty, value, date or status. */
+	private String sortColumn;
+
+	/** ASC or DESC. */
+	private String sortOrder;
+
 }

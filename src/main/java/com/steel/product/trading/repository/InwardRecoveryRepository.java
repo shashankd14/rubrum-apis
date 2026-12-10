@@ -109,6 +109,7 @@ public class InwardRecoveryRepository {
 			return null;
 		}
 		boolean debit = raiseDebitNote;
+		String debitBefore = debitSignature(inwardId);
 		jdbc.update("INSERT INTO trading_inward_recovery (inward_id, vendor_id, freight_qty, freight_rate, freight_amount, "
 				+ "debit_note_date, original_invoice_no, original_invoice_date, reason, material_description, debit_qty, debit_rate, "
 				+ "debit_rate_unit, debit_taxable, tax_name, tax_rate, tax_amount, debit_total, debit_remark, created_by, created_on) "
@@ -134,8 +135,27 @@ public class InwardRecoveryRepository {
 			jdbc.update("UPDATE trading_inward_recovery SET debit_note_no = NULL, debit_note_date = NULL WHERE inward_id = ?", inwardId);
 		}
 		saveItems(inwardId, debit ? r.getItems() : null, childIdsInOrder);
+		if (debit && debitBefore != null && !debitBefore.equals(debitSignature(inwardId))) {
+			// An edited debit note needs the vendor's approval again.
+			jdbc.update("UPDATE trading_inward_recovery SET debit_note_status = 'PENDING', status_updated_by = ?, status_updated_on = NOW() "
+					+ "WHERE inward_id = ? AND debit_note_status IN ('ACCEPTED', 'REJECTED')", userId, inwardId);
+		}
 		recomputeCostReduction(inwardId);
 		return load(Collections.singletonList(inwardId)).get(inwardId);
+	}
+
+	/**
+	 * The debit note's saved values and item lines as one string, to tell whether a save changed it.
+	 * Null when the inward has no debit note yet.
+	 */
+	private String debitSignature(int inwardId) {
+		java.util.List<String> head = jdbc.queryForList("SELECT CONCAT_WS('|', original_invoice_no, original_invoice_date, reason, "
+				+ "material_description, debit_qty, debit_rate, debit_rate_unit, debit_taxable, tax_name, tax_rate, tax_amount, debit_total, "
+				+ "debit_remark) FROM trading_inward_recovery WHERE inward_id = ? AND debit_note_no IS NOT NULL", String.class, inwardId);
+		if (head.isEmpty()) return null;
+		java.util.List<String> lines = jdbc.queryForList("SELECT CONCAT_WS('|', item_id, item_name, qty_kg, rate, amount, tax_amount, total) "
+				+ "FROM trading_inward_debit_note_item WHERE inward_id = ? ORDER BY sort_order", String.class, inwardId);
+		return head.get(0) + "#" + String.join(";", lines);
 	}
 
 	private void saveItems(int inwardId, java.util.List<com.steel.product.trading.request.DebitNoteItem> lines, java.util.List<Integer> childIdsInOrder) {
@@ -160,7 +180,8 @@ public class InwardRecoveryRepository {
 	/**
 	 * Cost reduction of each inward item: its share of the freight deduction (by shortage KG = invoice -
 	 * actual weight; by actual weight when nothing is short) plus, once the vendor has ACCEPTED the debit
-	 * note, its debit note lines with tax (a debit note without item lines is shared by shortage KG).
+	 * note, its debit note lines without tax (a debit note without item lines is shared by shortage KG).
+	 * GST is input tax credit, not a cost, so the debit note's tax never lowers the item cost.
 	 * Quantity, invoice weight and invoice value are not touched.
 	 */
 	public void recomputeCostReduction(int inwardId) {
@@ -169,17 +190,17 @@ public class InwardRecoveryRepository {
 				(rs, i) -> new Object[] { rs.getInt("itemchild_id"), rs.getBigDecimal("invoice_weight"), rs.getBigDecimal("net_weight") }, inwardId);
 		if (items.isEmpty()) return;
 		java.util.List<Object[]> header = jdbc.query("SELECT COALESCE(i.deduct_freight, 0) deduct_freight, COALESCE(i.raise_debit_note, 0) raise_debit_note, "
-				+ "r.freight_amount, r.debit_total, r.debit_note_no, r.debit_note_status FROM trading_inward i "
+				+ "r.freight_amount, COALESCE(r.debit_taxable, r.debit_total - COALESCE(r.tax_amount, 0)) debit_taxable, r.debit_note_no, r.debit_note_status FROM trading_inward i "
 				+ "LEFT JOIN trading_inward_recovery r ON r.inward_id = i.inward_id WHERE i.inward_id = ?",
 				(rs, i) -> new Object[] { rs.getBoolean("deduct_freight"), rs.getBoolean("raise_debit_note"), rs.getBigDecimal("freight_amount"),
-						rs.getBigDecimal("debit_total"), rs.getString("debit_note_no"), rs.getString("debit_note_status") }, inwardId);
-		BigDecimal freight = BigDecimal.ZERO, debitTotal = BigDecimal.ZERO;
+						rs.getBigDecimal("debit_taxable"), rs.getString("debit_note_no"), rs.getString("debit_note_status") }, inwardId);
+		BigDecimal freight = BigDecimal.ZERO, debitTaxable = BigDecimal.ZERO;
 		boolean debitAccepted = false;
 		if (!header.isEmpty()) {
 			Object[] h = header.get(0);
 			if (Boolean.TRUE.equals(h[0]) && h[2] != null) freight = (BigDecimal) h[2];
 			debitAccepted = Boolean.TRUE.equals(h[1]) && h[4] != null && "ACCEPTED".equals(h[5]);
-			if (debitAccepted && h[3] != null) debitTotal = (BigDecimal) h[3];
+			if (debitAccepted && h[3] != null) debitTaxable = (BigDecimal) h[3];
 		}
 		Map<Integer, BigDecimal> reduction = new java.util.LinkedHashMap<>();
 		java.util.List<Integer> ids = new java.util.ArrayList<>();
@@ -194,9 +215,9 @@ public class InwardRecoveryRepository {
 		java.util.List<BigDecimal> weights = shortage.stream().anyMatch(w -> w.signum() > 0) ? shortage : actual;
 		share(reduction, ids, weights, freight);
 		if (debitAccepted) {
-			java.util.List<Object[]> lines = jdbc.query("SELECT itemchild_id, total FROM trading_inward_debit_note_item WHERE inward_id = ?",
-					(rs, i) -> new Object[] { (Integer) rs.getObject("itemchild_id"), rs.getBigDecimal("total") }, inwardId);
-			BigDecimal unassigned = lines.isEmpty() ? debitTotal : BigDecimal.ZERO;
+			java.util.List<Object[]> lines = jdbc.query("SELECT itemchild_id, amount FROM trading_inward_debit_note_item WHERE inward_id = ?",
+					(rs, i) -> new Object[] { (Integer) rs.getObject("itemchild_id"), rs.getBigDecimal("amount") }, inwardId);
+			BigDecimal unassigned = lines.isEmpty() ? debitTaxable : BigDecimal.ZERO;
 			for (Object[] line : lines) {
 				Integer childId = (Integer) line[0];
 				if (childId != null && reduction.containsKey(childId)) reduction.merge(childId, (BigDecimal) line[1], BigDecimal::add);
@@ -359,14 +380,35 @@ public class InwardRecoveryRepository {
 			+ " LEFT JOIN trading_vendor_master v ON v.vendor_id = COALESCE(r.vendor_id, i.vendor_id)"
 			+ " WHERE r.debit_note_no IS NOT NULL";
 
-	/** One page of debit notes, newest first. Filters are optional. */
+	/** Sortable columns of the Debit Notes list and the SQL they order by. */
+	private static final Map<String, String> LIST_SORT;
+	static {
+		Map<String, String> sort = new HashMap<>();
+		sort.put("number", "r.recovery_id");
+		sort.put("inward", "i.inward_no");
+		sort.put("date", "r.debit_note_date");
+		sort.put("vendor", "COALESCE(NULLIF(v.vendor_name, ''), v.vendor_nickname)");
+		sort.put("qty", "r.debit_qty");
+		sort.put("amount", "r.debit_total");
+		sort.put("status", "r.debit_note_status");
+		LIST_SORT = Collections.unmodifiableMap(sort);
+	}
+
+	/** One page of debit notes, newest first unless a listed column is chosen. Filters are optional. */
 	public java.util.List<Map<String, Object>> list(String searchText, Integer vendorId, String status, int pageNo, int pageSize) {
+		return list(searchText, vendorId, status, pageNo, pageSize, null, null);
+	}
+
+	public java.util.List<Map<String, Object>> list(String searchText, Integer vendorId, String status, int pageNo, int pageSize,
+			String sortColumn, String sortOrder) {
+		String sortSql = sortColumn == null ? null : LIST_SORT.get(sortColumn);
+		String orderBy = (sortSql == null ? "" : sortSql + ("ASC".equalsIgnoreCase(sortOrder) ? " ASC, " : " DESC, ")) + "r.recovery_id DESC";
 		MapSqlParameterSource p = filters(searchText, vendorId, status)
 				.addValue("limit", pageSize).addValue("offset", (pageNo - 1) * pageSize);
 		return named.query("SELECT r.inward_id, i.inward_no, r.debit_note_no, r.debit_note_date, COALESCE(r.vendor_id, i.vendor_id) vendor_id,"
 				+ " COALESCE(NULLIF(v.vendor_name, ''), v.vendor_nickname) vendor_name, v.gst_number, v.vendor_nickname vendor_code,"
 				+ " r.debit_qty, r.debit_total, r.debit_note_status" + LIST_FROM + where(searchText, vendorId, status)
-				+ " ORDER BY r.recovery_id DESC LIMIT :limit OFFSET :offset", p, (rs, n) -> {
+				+ " ORDER BY " + orderBy + " LIMIT :limit OFFSET :offset", p, (rs, n) -> {
 					Map<String, Object> row = new java.util.LinkedHashMap<>();
 					row.put("inwardId", rs.getInt("inward_id"));
 					row.put("inwardNo", rs.getString("inward_no"));

@@ -89,10 +89,22 @@ public class LocationServiceImpl implements LocationService {
 		return response;
 	}
 
+	/** Sortable list columns and the entity property each orders by. */
+	private static final java.util.Map<String, String> LOCATION_SORT;
+	static {
+		java.util.Map<String, String> sort = new java.util.HashMap<>();
+		sort.put("id", "locationId");
+		sort.put("name", "locationName");
+		sort.put("cityState", "city");
+		sort.put("gst", "gstNo");
+		LOCATION_SORT = java.util.Collections.unmodifiableMap(sort);
+	}
+
 	@Override
 	public Page<LocationEntity> getLocationList(SearchRequest searchListPageRequest) {
 		log.debug("In getVendorList page ");
-		Pageable pageable = PageRequest.of((searchListPageRequest.getPageNo() - 1), searchListPageRequest.getPageSize(), Sort.by("locationId").descending());
+		Pageable pageable = ListSort.page(searchListPageRequest.getPageNo(), searchListPageRequest.getPageSize(),
+				searchListPageRequest.getSortColumn(), searchListPageRequest.getSortOrder(), LOCATION_SORT, Sort.by("locationId").descending());
 
 		if (searchListPageRequest.getSearchText() != null && searchListPageRequest.getSearchText().length() > 0) {
 			Page<LocationEntity> pageResult = locationRepository.findAllWithSearchText(searchListPageRequest.getSearchText(), pageable);

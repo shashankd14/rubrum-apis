@@ -12,4 +12,8 @@ public class DebitNoteRequest {
 	private Integer pageSize;
 	private Integer inwardId;
 	private Integer userId;
+	/** Column to sort by: number, inward, date, vendor, qty, amount or status. */
+	private String sortColumn;
+	/** ASC or DESC. */
+	private String sortOrder;
 }

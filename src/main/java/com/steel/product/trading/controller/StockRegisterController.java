@@ -19,16 +19,56 @@ public class StockRegisterController {
 
     private final StockDocumentService documents;
 
-    public StockRegisterController(StockRegisterService service, StockDocumentService documents) {
+    private final com.steel.product.trading.repository.StockLedgerRepository ledger;
+
+    public StockRegisterController(StockRegisterService service, StockDocumentService documents,
+            com.steel.product.trading.repository.StockLedgerRepository ledger) {
         this.service = service;
         this.documents = documents;
+        this.ledger = ledger;
     }
 
     @PostMapping("/stock/register/list")
     public StockRegisterResponse list(@RequestBody StockSearchRequest request) {
         return service.list(request.getSearchText() == null ? "" : request.getSearchText(),
             request.getLocationId(), request.getPageNo(), request.getPageSize(),
-            request.getSort() == null ? "" : request.getSort());
+            request.getSortColumn() != null && !request.getSortColumn().isEmpty()
+                ? request.getSortColumn() + ":" + ("ASC".equalsIgnoreCase(request.getSortOrder()) ? "asc" : "desc")
+                : request.getSort() == null ? "" : request.getSort());
+    }
+
+    /**
+     * Stock Register by batch for a period. Body: fromDate / toDate (yyyy-MM-dd, optional; To defaults to
+     * today), locationId (optional). Grouping by category, item and brand is done on the screen.
+     */
+    @PostMapping("/stock/register/ledger")
+    public Map<String, Object> ledger(@RequestBody Map<String, Object> request) {
+        java.time.LocalDate from = date(request.get("fromDate"), "From date");
+        java.time.LocalDate to = date(request.get("toDate"), "To date");
+        Object location = request.get("locationId");
+        Integer locationId = null;
+        if (location instanceof Number) locationId = ((Number) location).intValue();
+        else if (location != null && !location.toString().trim().isEmpty()) {
+            try {
+                locationId = Integer.valueOf(location.toString().trim());
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("Warehouse is not valid.");
+            }
+        }
+        Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("fromDate", from == null ? null : from.toString());
+        body.put("toDate", (to == null ? java.time.LocalDate.now() : to).toString());
+        body.put("batches", ledger.batches(from, to, locationId));
+        return body;
+    }
+
+    private static java.time.LocalDate date(Object value, String label) {
+        if (value == null || value.toString().trim().isEmpty()) return null;
+        try {
+            return java.time.LocalDate.parse(value.toString().trim().substring(0, Math.min(10, value.toString().trim().length())));
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException(label + " is not a valid date.");
+        }
     }
 
     @PostMapping("/stock/verification/list")

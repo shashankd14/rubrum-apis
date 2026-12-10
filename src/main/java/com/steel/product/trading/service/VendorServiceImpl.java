@@ -92,10 +92,23 @@ public class VendorServiceImpl implements VendorService {
 		return response;
 	}
 
+	/** Sortable list columns and the entity property each orders by. */
+	private static final java.util.Map<String, String> VENDOR_SORT;
+	static {
+		java.util.Map<String, String> sort = new java.util.HashMap<>();
+		sort.put("vendorDetails", "vendorName");
+		sort.put("name", "vendorName");
+		sort.put("contact", "contactName");
+		sort.put("gst", "gstNumber");
+		sort.put("location", "city");
+		VENDOR_SORT = java.util.Collections.unmodifiableMap(sort);
+	}
+
 	@Override
 	public Page<VendorEntity> getVendorList(SearchRequest searchListPageRequest) {
 		log.debug("In getVendorList page ");
-		Pageable pageable = PageRequest.of((searchListPageRequest.getPageNo() - 1), searchListPageRequest.getPageSize(), Sort.by("vendorId").descending());
+		Pageable pageable = ListSort.page(searchListPageRequest.getPageNo(), searchListPageRequest.getPageSize(),
+				searchListPageRequest.getSortColumn(), searchListPageRequest.getSortOrder(), VENDOR_SORT, Sort.by("vendorId").descending());
 
 		if (searchListPageRequest.getSearchText() != null && searchListPageRequest.getSearchText().length() > 0) {
 			Page<VendorEntity> pageResult = vendorRepository.findAllWithSearchText(searchListPageRequest.getSearchText(), pageable);

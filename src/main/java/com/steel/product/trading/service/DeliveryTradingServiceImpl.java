@@ -95,16 +95,24 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 			boolean newOrder = pushedProforma;
 			List<EQPEntity> splitOrders = new ArrayList<>();
 			Map<Integer, List<DoAllocationLine>> linesByGodown = new HashMap<>();
+			EQPEntity balanceOrder = null;
 			boolean allocating = (lines != null && !lines.isEmpty()) || newOrder
 					|| !allocationService.forEnquiry(eqpEntity.getEnquiryId()).isEmpty();
 			if (allocating) {
-				String problem = checkAllocationItems(eqpEntity, lines);
+				String problem = checkAllocationItems(eqpEntity, lines, newOrder);
 				if (problem == null) {
 					problem = allocationService.validate(lines, eqpEntity.getEnquiryId(), newOrder ? null : request.getFromLocationId());
 				}
 				if (problem != null) {
 					TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
 					return TradingErrors.body(HttpStatus.BAD_REQUEST, problem, null);
+				}
+				// Partial DO: what is not allocated now stays pending in a balance proforma.
+				if (newOrder) {
+					Map<Integer, BigDecimal> allocatedNow = new HashMap<>();
+					for (DoAllocationLine line : lines) allocatedNow.merge(line.getEnquiryChildId(), line.getQtyKg(), BigDecimal::add);
+					balanceOrder = allocationService.splitBalance(eqpEntity, allocatedNow,
+							tolerancePercent(eqpEntity.getTerms() == null ? null : eqpEntity.getTerms().getWeight()), request.getUserId());
 				}
 				List<Integer> godowns = allocationService.godowns(lines);
 				Integer primary = godowns.contains(request.getFromLocationId()) ? request.getFromLocationId() : godowns.get(0);
@@ -197,6 +205,10 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 			if (splitNos.length() > 0) {
 				message = "Delivery order saved. Stock comes from " + (splitOrders.size() + 1)
 						+ " godowns, so a separate DO was created for each: " + splitNos + ".";
+			}
+			if (balanceOrder != null) {
+				message += " Items without enough stock moved to pending proforma BALANCE PI-"
+						+ DoAllocationService.rootNumber(balanceOrder) + " (order " + balanceOrder.getEnquiryId() + ").";
 			}
 			response = new ResponseEntity<>("{\"status\": \"success\", \"message\": \"" + message + " \", \"enquiryId\": "
 					+ eqpEntity.getEnquiryId() + "}", new HttpHeaders(), HttpStatus.OK);
@@ -335,8 +347,13 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 	}
 
 	/** Every allocation must point at a live item of the order, and every live item needs stock. */
-	private String checkAllocationItems(EQPEntity order, List<DoAllocationLine> lines) {
-		if (lines == null || lines.isEmpty()) return "Allocate stock from a godown for every item before generating the DO.";
+	/**
+	 * @param partialAllowed a new DO may leave items (or part of them) unallocated: they go to a balance proforma
+	 */
+	private String checkAllocationItems(EQPEntity order, List<DoAllocationLine> lines, boolean partialAllowed) {
+		if (lines == null || lines.isEmpty())
+			return partialAllowed ? "Allocate stock for at least one item before generating the DO."
+					: "Allocate stock from a godown for every item before generating the DO.";
 		Map<Integer, EQPChildEntity> live = new HashMap<>();
 		for (EQPChildEntity child : order.getItemsList()) {
 			if (!Boolean.TRUE.equals(child.getIsDeleted())) live.put(child.getEnquiryChildId(), child);
@@ -351,8 +368,10 @@ public class DeliveryTradingServiceImpl implements DeliveryTradingService {
 		BigDecimal tolerance = tolerancePercent(order.getTerms() == null ? null : order.getTerms().getWeight());
 		for (EQPChildEntity child : live.values()) {
 			BigDecimal total = allocated.getOrDefault(child.getEnquiryChildId(), BigDecimal.ZERO);
-			if (total.signum() <= 0)
+			if (total.signum() <= 0) {
+				if (partialAllowed) continue;
 				return "Allocate stock for every item (item " + child.getItemId() + " has none).";
+			}
 			BigDecimal ordered = DoAllocationService.weightKg(child);
 			if (ordered.signum() > 0) {
 				BigDecimal limit = ordered.multiply(BigDecimal.ONE.add(tolerance.movePointLeft(2)));

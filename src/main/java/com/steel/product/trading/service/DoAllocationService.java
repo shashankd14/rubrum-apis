@@ -205,6 +205,96 @@ public class DoAllocationService {
 		return saved;
 	}
 
+	/**
+	 * Partial DO: the quantity not allocated now (an item with no stock, or less than ordered beyond the
+	 * weight tolerance) moves to a new balance order that stays a pending proforma, linked to {@code parent}.
+	 * The parent keeps only the allocated quantity. Call before the godown split.
+	 *
+	 * @return the balance order, or null when everything was allocated
+	 */
+	public EQPEntity splitBalance(EQPEntity parent, Map<Integer, BigDecimal> allocatedPerChild, BigDecimal tolerancePercent, Integer userId) {
+		BigDecimal gstPercent = gstRate(parent);
+		EQPEntity balance = new EQPEntity();
+		BeanUtils.copyProperties(parent, balance, "enquiryId", "itemsList", "terms", "createdOn", "updatedOn", "isDeleted");
+		balance.setIsDeleted(false);
+		balance.setEnqEnquiryFrom("BALANCE PI-" + rootNumber(parent));
+		balance.setCurrentStatus("PROFORMA");
+		balance.setProformaStatus("PENDING_DO");
+		balance.setdOStatus(null);
+		balance.setdCStatus(null);
+		balance.setCreatedBy(userId);
+		balance.setCreatedOn(new Date());
+
+		BigDecimal keepFloor = BigDecimal.ONE.subtract(tolerancePercent.movePointLeft(2));
+		for (EQPChildEntity child : parent.getItemsList()) {
+			if (Boolean.TRUE.equals(child.getIsDeleted())) continue;
+			BigDecimal ordered = weightKg(child);
+			BigDecimal allocated = allocatedPerChild.getOrDefault(child.getEnquiryChildId(), BigDecimal.ZERO);
+			BigDecimal shareLeft;
+			if (allocated.signum() <= 0) {
+				shareLeft = BigDecimal.ONE;
+			} else if (ordered.signum() > 0 && allocated.compareTo(ordered.multiply(keepFloor).subtract(TOLERANCE_KG)) < 0) {
+				shareLeft = ordered.subtract(allocated).divide(ordered, 8, RoundingMode.HALF_UP);
+			} else {
+				continue;
+			}
+			EQPChildEntity item = new EQPChildEntity();
+			BeanUtils.copyProperties(child, item, "enquiryChildId", "enquiryId", "createdOn", "updatedOn");
+			applyShare(item, child, shareLeft, null);
+			item.setStatus("PROFORMA");
+			item.setIsDeleted(false);
+			item.setCreatedBy(userId);
+			item.setCreatedOn(new Date());
+			balance.addItem(item);
+
+			if (shareLeft.compareTo(BigDecimal.ONE) == 0) {
+				child.setIsDeleted(true);
+			} else {
+				EQPChildEntity original = new EQPChildEntity();
+				BeanUtils.copyProperties(child, original);
+				applyShare(child, original, allocated.divide(ordered, 8, RoundingMode.HALF_UP), null);
+			}
+			child.setUpdatedBy(userId);
+			child.setUpdatedOn(new Date());
+		}
+		if (balance.getItemsList() == null || balance.getItemsList().isEmpty()) return null;
+
+		EQPTermsEntity terms = new EQPTermsEntity();
+		if (parent.getTerms() != null) {
+			BeanUtils.copyProperties(parent.getTerms(), terms, "termsId", "enquiryId", "quoteCreatedOn", "quoteUpdatedOn",
+					"proformaCreatedOn", "proformaUpdatedOn");
+		}
+		// Loading / transport / other charges stay with the delivery going out now.
+		terms.setLoading("NO");
+		terms.setTransportMethod("NO");
+		terms.setLoadinge200PerTon(BigDecimal.ZERO);
+		terms.setLoadingQty(BigDecimal.ZERO);
+		terms.setLoadingRate(BigDecimal.ZERO);
+		terms.setTransportCharges(BigDecimal.ZERO);
+		terms.setTransportQty(BigDecimal.ZERO);
+		terms.setTransportRate(BigDecimal.ZERO);
+		terms.setOtherCharges(BigDecimal.ZERO);
+		terms.setIsDeleted(false);
+		terms.setStatus("PROFORMA");
+		terms.setProformaCreatedBy(userId);
+		terms.setProformaCreatedOn(new Date());
+		terms.setEnquiryId(balance);
+		balance.setTerms(terms);
+		reprice(balance, gstPercent);
+		balance.setEnqQty(balance.getQuoteQty());
+		reprice(parent, gstPercent);
+		EQPEntity saved = enquiries.save(balance);
+		allocations.setParent(saved.getEnquiryId(), parent.getEnquiryId());
+		return saved;
+	}
+
+	/** Number of the original proforma, through earlier balance / godown-split orders. */
+	static String rootNumber(EQPEntity order) {
+		String from = order.getEnqEnquiryFrom() == null ? "" : order.getEnqEnquiryFrom().trim();
+		java.util.regex.Matcher match = java.util.regex.Pattern.compile("^(?:BALANCE|SPLIT) PI-(\\d+)$").matcher(from);
+		return match.find() ? match.group(1) : String.valueOf(order.getEnquiryId());
+	}
+
 	/** Shrinks the parent's items to the share allocated from the godown that stays on the parent. */
 	public void keepShare(EQPEntity parent, Integer godown, List<DoAllocationLine> lines, Map<Integer, BigDecimal> allocatedPerChild,
 			Integer userId) {

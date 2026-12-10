@@ -28,7 +28,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Map.Entry;
 import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -198,6 +197,9 @@ public class EQPServiceImpl implements EQPService {
 		return response;
 	}
 
+	private static final java.util.Set<String> LIST_SORT_COLUMNS = new java.util.HashSet<>(
+			java.util.Arrays.asList("id", "customer", "source", "qty", "value", "date", "status"));
+
 	@Override
 	public Map<String, Object> getEQPList(EQPSearchRequest searchPageRequest) {
 		log.debug("In getEQPList page ");
@@ -212,7 +214,8 @@ public class EQPServiceImpl implements EQPService {
 		}
 		Page<Object[]> pageResult = eqpRepository.findAllInwardsWithSearchText(searchPageRequest.getEnquiryId(),
 				searchPageRequest.getStatus(), searchPageRequest.getCustomerId(), searchPageRequest.getSearchText(),
-				Boolean.TRUE.equals(searchPageRequest.getDispatchOnly()), pageable);
+				Boolean.TRUE.equals(searchPageRequest.getDispatchOnly()),
+				ListSort.key(searchPageRequest.getSortColumn(), searchPageRequest.getSortOrder(), LIST_SORT_COLUMNS, "id_desc"), pageable);
 		List<Integer> inwardIdsList = new ArrayList<>();
 		for (Object[] result : pageResult) {
 			inwardIdsList.add(result[0] != null ? (Integer) result[0] : null);
@@ -301,9 +304,11 @@ public class EQPServiceImpl implements EQPService {
 			}
 			inwardMap.put(dto.getEnquiryId(), dto);
 		}
-		for (Entry<Integer, List<EQPChildResponse>> entry : map.entrySet()) {
-			EQPResponse dummyEntity = inwardMap.get(entry.getKey());
-			dummyEntity.setItemsList(entry.getValue());
+		// In the page's order (the chosen sort), not the order the item rows came back in.
+		for (Integer id : inwardIdsList) {
+			EQPResponse dummyEntity = inwardMap.get(id);
+			if (dummyEntity == null) continue;
+			dummyEntity.setItemsList(map.get(id));
 			responseList.add(dummyEntity);
 		}
 		enrichItemCosting(map.values());

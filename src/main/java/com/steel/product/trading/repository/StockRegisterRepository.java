@@ -81,6 +81,32 @@ public class StockRegisterRepository {
 
     private static String value(String value) { return value == null ? "" : value; }
 
+    /** Sortable register columns and the column each orders by. */
+    private static final Map<String, String> SORT_COLUMNS = new java.util.HashMap<>();
+    static {
+        SORT_COLUMNS.put("date", "entry_date");
+        SORT_COLUMNS.put("manufacturer", "manufacturer");
+        SORT_COLUMNS.put("code", "code");
+        SORT_COLUMNS.put("category", "category");
+        SORT_COLUMNS.put("vehicle", "vehicle");
+        SORT_COLUMNS.put("in", "total_incoming");
+        SORT_COLUMNS.put("out", "outgoing");
+        SORT_COLUMNS.put("balance", "balance");
+    }
+
+    /** "column:asc|desc", or the older "asc"/"desc" (balance); anything else keeps newest first. */
+    private static String order(String sort) {
+        String column = "balance";
+        String direction = sort;
+        int colon = sort.indexOf(':');
+        if (colon >= 0) {
+            column = SORT_COLUMNS.get(sort.substring(0, colon));
+            direction = sort.substring(colon + 1);
+        }
+        if (column == null || !(direction.equals("asc") || direction.equals("desc"))) return "entry_date DESC, id DESC";
+        return column + (direction.equals("asc") ? " ASC" : " DESC") + ", id DESC";
+    }
+
     public StockRegisterResponse list(String search, Integer locationId, int page, int size, String sort) {
         MapSqlParameterSource params = new MapSqlParameterSource();
         String where = " WHERE 1 = 1";
@@ -102,8 +128,7 @@ public class StockRegisterRepository {
         response.setTotalPages((int) Math.ceil((double) count / size));
         int currentPage = Math.min(page, Math.max(1, response.getTotalPages()));
         response.setCurrentPage(currentPage);
-        String order = sort.isEmpty() ? "entry_date DESC, id DESC" :
-            "balance " + (sort.equals("asc") ? "ASC" : "DESC") + ", id DESC";
+        String order = order(sort);
         params.addValue("limit", size).addValue("offset", (currentPage - 1) * size);
         response.setContent(jdbc.query("SELECT *" + from + where + " ORDER BY " + order +
             " LIMIT :limit OFFSET :offset", params, MAPPER));

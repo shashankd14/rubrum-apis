@@ -92,10 +92,23 @@ public class CustomerServiceImpl implements CustomerService {
 		return response;
 	}
 
+	/** Sortable list columns and the entity property each orders by. */
+	private static final java.util.Map<String, String> CUSTOMER_SORT;
+	static {
+		java.util.Map<String, String> sort = new java.util.HashMap<>();
+		sort.put("id", "customerId");
+		sort.put("name", "customerName");
+		sort.put("gst", "gstNumber");
+		sort.put("location", "city");
+		sort.put("contact", "contactName");
+		CUSTOMER_SORT = java.util.Collections.unmodifiableMap(sort);
+	}
+
 	@Override
 	public Page<CustomerEntity> getCustomerList(SearchRequest searchListPageRequest) {
 		log.debug("In getCustomerList page ");
-		Pageable pageable = PageRequest.of((searchListPageRequest.getPageNo() - 1), searchListPageRequest.getPageSize(), Sort.by("customerId").descending());
+		Pageable pageable = ListSort.page(searchListPageRequest.getPageNo(), searchListPageRequest.getPageSize(),
+				searchListPageRequest.getSortColumn(), searchListPageRequest.getSortOrder(), CUSTOMER_SORT, Sort.by("customerId").descending());
 
 		if (searchListPageRequest.getSearchText() != null && searchListPageRequest.getSearchText().length() > 0) {
 			Page<CustomerEntity> pageResult = customerRepository.findAllWithSearchText(searchListPageRequest.getSearchText(), pageable);
