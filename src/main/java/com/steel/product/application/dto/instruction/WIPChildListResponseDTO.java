@@ -41,8 +41,8 @@ public class WIPChildListResponseDTO {
 
 	private String endUserTagName;
 
-	private String soNo;
-
 	private Date instructionDate;
+
+	private Boolean isSlitAndCut;
 
 }

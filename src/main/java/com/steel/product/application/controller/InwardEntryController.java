@@ -441,6 +441,7 @@ public class InwardEntryController {
 					child.setClassificationName(toStr(r[33]));
 					child.setEndUserTagName(toStr(r[34]));
 					child.setRemarks(toStr(r[35]));
+					child.setIsSlitAndCut(toBool(r[40]));
 					parent.getInstruction().add(child);
 				}
 			}
@@ -556,7 +557,7 @@ public class InwardEntryController {
 			child.setEndUserTagName(result[28] != null ? (String) result[28] : null);
 			child.setStatusName(result[29] != null ? (String) result[29] : null);
 			child.setProcessName(result[30] != null ? (String) result[30] : null);
-			child.setSoNo(result[31] != null ? (String) result[31] : null);
+			//child.setSoNo(result[31] != null ? (String) result[31] : null);
 
 			if (inwardMap.get(parent.getInwardEntryId()) != null) {
 				childList = inwardMap.get(parent.getInwardEntryId()).getInstruction();
@@ -791,6 +792,24 @@ public class InwardEntryController {
 
 	private static String toStr(Object v) {
 		return v != null ? v.toString() : null;
+	}
+
+	// BIT(1) may come back as Boolean, Number or byte[] depending on the driver; null -> false
+	private static Boolean toBool(Object v) {
+		if (v == null) {
+			return false;
+		}
+		if (v instanceof Boolean) {
+			return (Boolean) v;
+		}
+		if (v instanceof Number) {
+			return ((Number) v).intValue() != 0;
+		}
+		if (v instanceof byte[]) {
+			byte[] b = (byte[]) v;
+			return b.length > 0 && b[0] != 0;
+		}
+		return Boolean.parseBoolean(v.toString()) || "1".equals(v.toString());
 	}
 
 	private static java.math.BigDecimal toThreeDecimals(Object value) {

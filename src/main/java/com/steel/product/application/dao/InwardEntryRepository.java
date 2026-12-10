@@ -178,14 +178,14 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	 * End user tag wise packets (partywiselist, loginType ENDUSER). Columns:
 	 * 0 coilnumber, 1 customerbatchid, 2 material_desc, 3 material_grade, 4 fthickness, 5 fwidth, 6 flength,
 	 * 7 classification_tag, 8 enduser_tag_name, 9 statusname (inward status), 10 packet_status, 11 createdby (user name),
-	 * 12 inwardentryid.
+	 * 12 inwardentryid, 13 createdon.
 	 * Pageable sort is applied on the outer columns. The derived table has the same alias as the first inner table
 	 * ("inward") because Spring Data prefixes the sort with the first alias it finds; no scalar sub-selects / "order by"
 	 * may appear in the query text for the same reason.
 	 */
 	@Query(value = "select coilnumber, customerbatchid, material_desc, material_grade, fthickness, fwidth, flength, classification_tag,"
-			+ " enduser_tag_name, statusname, packet_status, createdby, inwardentryid from ("
-			+ " select inward.inwardentryid, inward.coilnumber, inward.customerbatchid, mate.vdescription as material_desc,"
+			+ " enduser_tag_name, statusname, packet_status, createdby, inwardentryid, createdon from ("
+			+ " select inward.inwardentryid, inward.createdon, inward.coilnumber, inward.customerbatchid, mate.vdescription as material_desc,"
 			+ " grade.gradename as material_grade, inward.fthickness, inward.fwidth, inward.flength,"
 			+ " cls.classification_name as classification_tag, tag.tag_name as enduser_tag_name,"
 			+ " inwstts.statusname as statusname, pktstts.statusname as packet_status, usr.user_name as createdby"
@@ -218,7 +218,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
 			+ " left join product_status stts on stts.statusid = inw.vstatus"
 			+ " left join product_enduser_tags eut on eut.tag_id = inw.enduser_tag_id"
-			+ " where inw.vstatus in (1,2,3) and ifnull(inw.isdeleted, 0) = 0"
+			+ " where ifnull(inw.isdeleted, 0) = 0"
 			+ " and (:searchText = '' or inw.coilnumber like concat('%', :searchText, '%') or inw.customerbatchid like concat('%', :searchText, '%')"
 			+ " or inw.customerinvoiceno like concat('%', :searchText, '%') or party.partyname like concat('%', :searchText, '%')"
 			+ " or mat.vdescription like concat('%', :searchText, '%'))"
@@ -266,14 +266,15 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 
 	/*
 	 * Party wise register details for a page of inward ids: one row per (inward, non-deleted packet); inwards without
-	 * packets come back once with null packet columns. Kept in the page order. Columns:
+	 * packets come back once with null packet columns. Slit & cut parent group packets (groupid referenced as parentgroupid
+	 * by another packet of the inward with status != 4) are left out. Kept in the page order. Columns:
 	 * 0 inwardentryid, 1 coilnumber, 2 customerbatchid, 3 coilage, 4 npartyid, 5 partyname, 6 inwardstatus, 7 material desc,
 	 * 8 gradename, 9 fthickness, 10 fwidth, 11 flength, 12 fquantity, 13 fpresent, 14 in_stock_weight, 15 grossweight,
 	 * 16 noofpieces, 17 customerinvoiceno, 18 dreceiveddate, 19 createdon, 20 createdby,
 	 * 21 instructionid, 22 plannedlength, 23 plannedwidth, 24 plannedweight, 25 plannednoofpieces, 26 actuallength,
 	 * 27 actualwidth, 28 actualweight, 29 actualnoofpieces, 30 instructiondate, 31 packet status, 32 processname,
 	 * 33 classification_name, 34 enduser tag_name (packet), 35 remarks, 36 inward end user tag name,
-	 * 37 inward_type, 38 location_id, 39 location_name
+	 * 37 inward_type, 38 location_id, 39 location_name, 40 is_slit_and_cut (packet)
 	 */
 	@Query(value = "select parent.inwardentryid, parent.coilnumber, parent.customerbatchid,"
 			+ " DATEDIFF(curdate(), date_format(parent.dreceiveddate, '%Y-%m-%d')) as coilage,"
@@ -283,7 +284,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " child.instructionid, child.plannedlength, child.plannedwidth, child.plannedweight, child.plannednoofpieces,"
 			+ " child.actuallength, child.actualwidth, child.actualweight, child.actualnoofpieces, child.instructiondate,"
 			+ " pktstts.statusname as packetstatus, proc.processname, cls.classification_name, tag.tag_name, child.remarks,"
-			+ " inwtag.tag_name as inward_enduser, parent.inward_type, parent.location_id, loc.location_name"
+			+ " inwtag.tag_name as inward_enduser, parent.inward_type, parent.location_id, loc.location_name, child.is_slit_and_cut"
 			+ " from product_tblinwardentry parent"
 			+ " left join product_enduser_tags inwtag on inwtag.tag_id = parent.enduser_tag_id"
 			+ " left join location_master loc on loc.location_id = parent.location_id"
@@ -292,6 +293,9 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_material_grades grade on grade.gradeid = parent.materialgradeid"
 			+ " left join product_status inwstts on inwstts.statusid = parent.vstatus"
 			+ " left join product_instruction child on child.inwardid = parent.inwardentryid and ifnull(child.isdeleted, 0) = 0"
+			// skip slit & cut parent group packets (siltcutcnt > 0): packets whose groupid is the parentgroupid of other live packets
+			+ " and not exists (select 1 from product_instruction inss where inss.inwardid = parent.inwardentryid"
+			+ " and inss.status != 4 and inss.parentgroupid = child.groupid)"
 			+ " left join product_status pktstts on pktstts.statusid = child.status"
 			+ " left join product_process proc on proc.processid = child.processid"
 			+ " left join product_packet_classification cls on cls.classification_id = child.packet_classification_id"

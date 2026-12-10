@@ -283,6 +283,8 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 			m.put("length", "flength");
 			m.put("flength", "flength");
 			m.put("inwardentryid", "inwardentryid");
+			m.put("createdon", "createdon");
+			m.put("created_on", "createdon");
 		}
 		LOCATIONWISE_SORT_COLUMNS.put("material.description", "matdesc");
 		LOCATIONWISE_SORT_COLUMNS.put("instockweight", "in_stock_weight");
