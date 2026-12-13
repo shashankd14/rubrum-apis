@@ -320,14 +320,14 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " (select subgrade.subgrade_name from jsw_subgrade_master subgrade where subgrade.subgrade_id=mat.subgrade_id limit 1) as subgradename, "
 			+ " (select brand.brand_name from jsw_brand_master brand where brand.brand_id=mat.brand_id limit 1) as brandname "
 			+ " from product_tblinwardentry inw, product_instruction ins, jsw_material_master mat, product_tblpartydetails party"
-			+ " where child.status=2 and inw.isdeleted=0 and mat.mm_id=inw.mm_id and ins.inwardid=inw.inwardentryid and inw.npartyid=party.npartyid "
+			+ " where ins.status=2 and ins.isdeleted=0 and inw.isdeleted=0 and mat.mm_id=inw.mm_id and ins.inwardid=inw.inwardentryid and inw.npartyid=party.npartyid "
 			+ " and (case when :partyIdsFlag=true then inw.npartyid in :partyIds else 1=1 end ) "
 			+ " and (case when :status >0 then inw.vstatus=:status else 1=1 end ) "
 			+ " and ins.instructionid=:searchText  "
 			+ " ) product where 1=1 ", 
 		countQuery = "SELECT count(distinct inw.inwardentryid) "
 			+ " from product_tblinwardentry inw, product_instruction ins, jsw_material_master mat, product_tblpartydetails party"
-			+ " where child.status=2 and inw.isdeleted=0 and mat.mm_id=inw.mm_id and ins.inwardid=inw.inwardentryid and inw.npartyid=party.npartyid "
+			+ " where ins.status=2 and ins.isdeleted=0 and inw.isdeleted=0 and mat.mm_id=inw.mm_id and ins.inwardid=inw.inwardentryid and inw.npartyid=party.npartyid "
 			+ " and (case when :partyIdsFlag=true then inw.npartyid in :partyIds else 1=1 end ) "
 			+ " and (case when :status >0 then inw.vstatus=:status else 1=1 end ) "
 			+ " and ins.instructionid=:searchText ", 
