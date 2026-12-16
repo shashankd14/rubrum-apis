@@ -154,6 +154,10 @@ public class Instruction {
 	@Column(name="finished_by")
     private Integer finishedBy;
 
+	/** Last time a finished packet was edited (FGtoFG finish), separate from the original finished_date. */
+	@Column(name="edit_finish_date")
+    private Date editFinishDate;
+
     @Column(name = "isdeleted", columnDefinition = "BIT")
     private Boolean isDeleted;
 

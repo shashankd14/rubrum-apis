@@ -110,3 +110,5 @@ CREATE TABLE IF NOT EXISTS product_delivery_delete_audit (
 );
 -- item tag / OD / NB captured per packet on /instruction/save and /instruction/update
 ALTER TABLE product_instruction ADD COLUMN item_tag VARCHAR(100), ADD COLUMN od FLOAT, ADD COLUMN nb FLOAT;
+-- last edit of a finished packet (FGtoFG finish on PUT /instruction/update); finished_date keeps the original finish
+ALTER TABLE product_instruction ADD COLUMN edit_finish_date DATETIME NULL AFTER finished_by;

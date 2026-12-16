@@ -71,9 +71,6 @@ public class InstructionRequestDto {
 	private String remarks;
 
 	private String soRefNo;
-
-
-
 	
 	private int soAllocationId;
 

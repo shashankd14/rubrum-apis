@@ -55,7 +55,7 @@ public enum ReportType {
 			"finish_cutting_timestamp",
 			"job_work_release_timestamp, coil_number",
 			"party_id",
-			"batch_number, coil_number, coil_status, material_description, grade, subgrade, brand, thickness, width, length, warehouse, city, packet_status, coil_ageing_days, so_id, unprocessed_weight_mt, planned_weight_mt, classification_tag, job_work_release_timestamp, planned_processing_timestamp, finish_cutting_timestamp, planned_dispatch_timestamp, job_work_released_by, finish_cutting_by, ageing_of_job_work_release_days, finished_date"),
+			"batch_number, coil_number, coil_status, material_description, grade, subgrade, brand, thickness, width, length, warehouse, city, packet_status, coil_ageing_days, so_id, unprocessed_weight_mt, planned_weight_mt, classification_tag, job_work_release_timestamp, planned_processing_timestamp, finish_cutting_timestamp, planned_dispatch_timestamp, job_work_released_by, finish_cutting_by, ageing_of_job_work_release_days, finished_date, edit_finish_date"),
 
 	FIFO_BREACH("FIFO_Breach_SKU_Level", 
 			"FIFO Breach (SKU Level)", 
@@ -71,7 +71,7 @@ public enum ReportType {
 			"packet_createdon",
 			"packet_createdon DESC, coil_number, packet_number",
 			"party_id",
-			"coil_number, batch_number, material_description, grade, subgrade, brand, thickness, width, length, warehouse, city, grn_creation_timestamp, bill_timestamp, allocation_timestamp, job_work_release_timestamp, planned_processing_timestamp, finish_cutting_timestamp, planned_dispatch_timestamp, dc_creation_timestamp, invoice_timestamp, packet_number, so_id, grn_created_by, packet_createdon, finished_date, allocated_by, job_work_released_by, finish_cutting_by, dc_created_by");
+			"coil_number, batch_number, material_description, grade, subgrade, brand, thickness, width, length, warehouse, city, grn_creation_timestamp, bill_timestamp, allocation_timestamp, job_work_release_timestamp, planned_processing_timestamp, finish_cutting_timestamp, planned_dispatch_timestamp, dc_creation_timestamp, invoice_timestamp, packet_number, so_id, grn_created_by, packet_createdon, finished_date, edit_finish_date, allocated_by, job_work_released_by, finish_cutting_by, dc_created_by");
 
 	private final String fileBase;
 	private final String sheetName; // max 31 chars (Excel)

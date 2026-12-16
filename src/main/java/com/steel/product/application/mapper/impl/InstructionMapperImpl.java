@@ -108,6 +108,7 @@ public class InstructionMapperImpl implements InstructionMapper {
         instructionResponseDto.setIsDeleted( instruction.getIsDeleted() );
         instructionResponseDto.setRemarks( instruction.getRemarks() );
         instructionResponseDto.setIsSlitAndCut( instruction.getIsSlitAndCut() );
+        instructionResponseDto.setMmid( instruction.getMmid() );
 
         return instructionResponseDto;
     }

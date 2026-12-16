@@ -369,13 +369,18 @@ public class InstructionServiceImpl implements InstructionService {
             instruction.setEndUserTagsEntity(endUserTagsEntityMap.get(ins.getEndUserTagId()));
 			instruction.setStatus(currentStatus);
 			instruction.setUpdatedBy(userId);
-			if (currentStatus != null && currentStatus.getStatusId() == 3) {
-				if ("WIPtoFG".equalsIgnoreCase(instructionFinishDto.getTaskType())) {
-					// actual finish: stamp the finished date/user
+			boolean finishedNow = currentStatus != null && currentStatus.getStatusId() == 3;
+			if ("WIPtoFG".equalsIgnoreCase(instructionFinishDto.getTaskType())) {    // WIPtoFG   .... actual finish
+				if (finishedNow) {
 					instruction.setFinishedDate(new Date());
 					instruction.setFinishedBy(userId);
-				} else if (instruction.getFinishedDate() == null) {
-					// FGtoFG edit finish: keep the original finished date, only fill if missing
+				}
+			} else if ("FGtoWIP".equalsIgnoreCase(instructionFinishDto.getTaskType())) {    // FGtoWIP   .... cancel finish
+				// packet goes back to in progress: finished date/user are left as they were
+			} else {             // FGtoFG   .... edit finish
+				instruction.setEditFinishDate(new Date());
+				if (finishedNow && instruction.getFinishedDate() == null) {
+					// keep the original finished date, only fill it if missing
 					instruction.setFinishedDate(new Date());
 					instruction.setFinishedBy(userId);
 				}
@@ -1338,14 +1343,13 @@ public class InstructionServiceImpl implements InstructionService {
         List<Integer> packetClassificationIds = new ArrayList<>();
         List<Integer> endUserTagIds = new ArrayList<>();
         for (InstructionSaveRequestDto instructionSaveRequestDto : instructionSaveRequestDtos) {
-            if(processId == 1 || processId == 3) {//for cut
+            if(processId == 1 || processId == 3 || processId == 10 || processId == 9) {//for cut and tmt
                 incomingWeight += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedWeight(), Float::sum);
                 incomingLength += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedLength()*dto.getPlannedNoOfPieces(), Float::sum);
                 PartDetailsRequest = instructionSaveRequestDto.getPartDetailsRequest();
                 PartDetails partDetails = partDetailsMapper.toEntityForCut(PartDetailsRequest);
                 partDetails.setPartDetailsId(partDetailsId);
                 instructionPlanAndListMap.put(partDetails, instructionSaveRequestDto.getInstructionRequestDTOs());
-
             }else {
                 incomingWeight += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedWeight(), Float::sum);
                 incomingLength += instructionSaveRequestDto.getPartDetailsRequest().getLength();
