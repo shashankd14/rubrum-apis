@@ -1267,13 +1267,25 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 	private static final String FG_AUDIT_PROCESS = "INVENTORY_ADJUSTMENT_FG";
 
 	@Override
-	public InventoryAdjustmentResponse inventoryAdjustmentFG(Integer inwardId, List<Integer> instructionIds, String taskType) {
+	public InventoryAdjustmentResponse inventoryAdjustmentFG(Integer inwardId, List<Integer> instructionIds, 
+			String taskType, String fgReferenceId) {
 		InventoryAdjustmentResponse response = new InventoryAdjustmentResponse();
 		ResponseEntity<String> res = null;
 		JswoneAuditTrailEntity audit = new JswoneAuditTrailEntity();
 		ObjectMapper mapper = new ObjectMapper();
-		List<Integer> ids = instructionIds == null ? new ArrayList<>()
-				: instructionIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+
+		List<Integer> ids;
+		if ("RETRY".equalsIgnoreCase(taskType) && fgReferenceId != null && !fgReferenceId.trim().isEmpty()) {
+			// RETRY: resend the whole cut - take every packet already tagged with this fgReferenceId
+			fgReferenceId = fgReferenceId.trim();
+			List<Integer> packetIds = instructionRepository.findInstructionIdsByFgReferenceId(fgReferenceId);
+			ids = packetIds == null ? new ArrayList<>()
+					: packetIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+			log.info("FG inventory adjustment RETRY for fgReferenceId " + fgReferenceId + ", packets " + ids);
+		} else {
+			ids = instructionIds == null ? new ArrayList<>()
+					: instructionIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+		}
 		log.info("FG inventory adjustment for inwardId " + inwardId + ", instructionIds " + ids);
 
 		// Header rows (one per toSku) - like prepareInvAdjustmentRequest for a DC
@@ -1283,7 +1295,9 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 			response.setMessage("No finished packets for FG inventory adjustment (inwardId " + inwardId + ")");
 			return response;
 		}
-		String fgReferenceId = buildFgReferenceId(fgDetails);
+		if(!(fgReferenceId!=null && fgReferenceId.length()>0)) {
+			fgReferenceId = buildFgReferenceId(fgDetails);
+		}
 		String fgInvStts = "FAILED";
 		try {
 			RestTemplate restTemplate = new RestTemplate();

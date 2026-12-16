@@ -218,7 +218,7 @@ public class JSWIntegrationController {
 	@PostMapping(value = "/xternal/invadjustmentFG", consumes = "application/json", produces = "application/json")
 	public ResponseEntity<Object> inventoryAdjustmentFG(@RequestBody InventoryAdjustmentFGRequest request) {
 		InventoryAdjustmentResponse response = service.inventoryAdjustmentFG(request.getInwardId(),
-				request.getInstructionIds(), request.getTaskType());
+				request.getInstructionIds(), request.getTaskType(),  request.getFgReferenceId() );
 		return new ResponseEntity<>(response, HttpStatus.OK);
 	}
 

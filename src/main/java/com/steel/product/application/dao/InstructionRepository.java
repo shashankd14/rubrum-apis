@@ -57,6 +57,25 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
             @Param("instructionIds") List<Integer> instructionIds, @Param("mmid") String mmid);
 
     /**
+     * FG (cut-to-length) inventory adjustment header rows - same idea as {@link #prepareInvAdjustmentRequest}:
+     * one row per toSku (packet mmid, falling back to the coil mm_id), weights already in MT.
+     * Columns: 0 date (yyyy-MM-dd), 1 toSku mmid, 2 total weight (MT), 3 ware_house_id, 4 branch_id,
+     * 5 existing fg_reference_id, 6 lowest instructionid
+     */
+    @Query(value = "SELECT DATE_FORMAT(MIN(COALESCE(ins.finished_date, NOW())), '%Y-%m-%d') dt, "
+            + " COALESCE(NULLIF(TRIM(ins.mmid), ''), inw.mm_id) to_sku, "
+            + " ROUND(SUM(ins.actualweight) / 1000, 3) total_mt, "
+            + " (SELECT wh.ware_house_id FROM jsw_warehouse_master wh WHERE wh.party_id = inw.npartyid LIMIT 1) ware_house_id, "
+            + " (SELECT wh.branch_id FROM jsw_warehouse_master wh WHERE wh.party_id = inw.npartyid LIMIT 1) branch_id, "
+            + " MAX(ins.fg_reference_id) fg_reference_id, MIN(ins.instructionid) min_id "
+            + " FROM product_instruction ins "
+            + " JOIN product_tblinwardentry inw ON inw.inwardentryid = :inwardId "
+            + " WHERE ins.instructionid IN (:instructionIds) AND ins.actualweight IS NOT NULL "
+            + " GROUP BY COALESCE(NULLIF(TRIM(ins.mmid), ''), inw.mm_id), inw.npartyid "
+            + " ORDER BY MIN(ins.instructionid)", nativeQuery = true)
+    List<Object[]> fetchPacketIdsByFGReerenceId(@Param("fgReferenceId") String fgReferenceId);
+    
+    /**
      * FGtoWIP / FGtoFG fromSku rows for one toSku: the SKU comes from the packet (product_instruction.mmid,
      * falling back to the coil mm_id) instead of the coil. Same columns as {@link #prepareFgInvAdjustmentFrom}:
      * 0 weight (MT), 1 packet mmid, 2 coilnumber, 3 batch_id
@@ -268,6 +287,10 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
 			+ " GROUP BY ins.fg_reference_id ORDER BY MIN(ins.instructionid)", nativeQuery = true)
 	public List<Object[]> prepareDcFgLineItems(@Param("dcId") Integer dcId);
 
+	/** All packet (instruction) ids already tagged with this FG reference - used to RETRY an FG adjustment. */
+	@Query(value = "SELECT instructionid FROM product_instruction WHERE fg_reference_id = :fgReferenceId ORDER BY instructionid", nativeQuery = true)
+	public List<Integer> findInstructionIdsByFgReferenceId(@Param("fgReferenceId") String fgReferenceId);
+
 	@Query(value = "SELECT count(*) FROM product_instruction WHERE fg_reference_id = :fgReferenceId", nativeQuery = true)
 	public long countByFgReferenceId(@Param("fgReferenceId") String fgReferenceId);
 
@@ -276,7 +299,7 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
 	@Query(value = "UPDATE product_instruction SET fg_inv_stts = :fgInvStts WHERE fg_reference_id = :fgReferenceId", nativeQuery = true)
 	public int updateFgInvStatus(@Param("fgReferenceId") String fgReferenceId, @Param("fgInvStts") String fgInvStts);
 	
-	@Query(value = " select round((actualweight / 1000),3), inwmmid,coilnumber, batch_id, round((additional_weight / 1000),3) from ( "
+	@Query(value = " select round((actualweight / 1000),3), mmid,coilnumber, batch_id, round((additional_weight / 1000),3) from ( "
 			+ " SELECT ins.mmid, ins.actualweight, "
 			+ " (select inw.mm_id from product_tblinwardentry inw where inw.inwardentryid = ins.inwardid limit 1) inwmmid, "
 			+ " (SELECT inw.coilnumber FROM product_tblinwardentry inw WHERE inw.inwardentryid=ins.inwardid LIMIT 1) coilnumber,"

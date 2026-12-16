@@ -1031,6 +1031,7 @@ public class InwardEntry {
 		inwardEntryResponseDto.setfLength(inwardEntry.getfLength());
 		inwardEntryResponseDto.setAvailableLength(inwardEntry.getAvailableLength());
 		inwardEntryResponseDto.setStandardLength(inwardEntry.getStandardLength());
+		inwardEntryResponseDto.setNoofpieces(inwardEntry.getNoofpieces());
 		inwardEntryResponseDto.setCustomerInvoiceNo(inwardEntry.getCustomerInvoiceNo());
 		inwardEntryResponseDto.setParentCoilNumber(inwardEntry.getParentCoilNumber());
 		inwardEntryResponseDto.setScrapWeight(inwardEntry.getScrapWeight());

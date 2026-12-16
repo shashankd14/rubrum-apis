@@ -11,5 +11,7 @@ public class InventoryAdjustmentFGRequest {
 
 	private String taskType;
 
+	private String fgReferenceId;
+
 	private List<Integer> instructionIds;
 }

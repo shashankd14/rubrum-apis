@@ -378,7 +378,7 @@ public class SalesOrderServiceJswImpl implements SalesOrderJswService {
 					}
 				}
 
-				if (allocation != null && allocation.getSoAllocationId() > 0) {
+				/*if (allocation != null && allocation.getSoAllocationId() > 0) {
 					try {
 						SalesOrderListDTO obj = new SalesOrderListDTO();
 						obj.setSoAllocationId(allocation.getSoAllocationId());
@@ -387,7 +387,7 @@ public class SalesOrderServiceJswImpl implements SalesOrderJswService {
 						log.error("warehouseReassignment failed for soAllocationId={}, ignoring failure",
 								allocation.getSoAllocationId(), ex);
 					}
-				}
+				}*/
 			}
 			helperService.updateCPStatus(soId);
 			helperService.updateSOStatus(soId);

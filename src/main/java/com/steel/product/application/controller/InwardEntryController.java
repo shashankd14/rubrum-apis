@@ -538,6 +538,7 @@ public class InwardEntryController {
 			InwardEntryResponseDto response = InwardEntry.valueOfResponse(entry);
 			MaterialMasterJswEntity material = materialService.getMaterialByMmId(entry.getMmId());
 			if (material != null && material.getLeafcategoryId() != null) {
+				response.setoDiameter( material.getODiameter());
 				response.setLeafcategoryId(material.getLeafcategoryId());
 				response.setLeafcategoryName(materialService.getLeafCategoryMap().get(material.getLeafcategoryId()));
 			}

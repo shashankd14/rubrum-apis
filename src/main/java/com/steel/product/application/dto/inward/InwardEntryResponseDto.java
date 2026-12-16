@@ -1,102 +1,103 @@
 package com.steel.product.application.dto.inward;
 
-import com.steel.product.application.dto.instruction.InstructionResponseDto;
-import com.steel.product.application.dto.material.MaterialResponseDto;
-import com.steel.product.application.dto.materialGradeDto.MaterialGradeDto;
-import com.steel.product.application.dto.party.PartyDto;
-import com.steel.product.application.entity.*;
-
 import java.math.BigDecimal;
 import java.util.Date;
 import java.util.List;
 
+import com.steel.product.application.dto.instruction.InstructionResponseDto;
+import com.steel.product.application.dto.material.MaterialResponseDto;
+import com.steel.product.application.dto.materialGradeDto.MaterialGradeDto;
+import com.steel.product.application.dto.party.PartyDto;
+import com.steel.product.application.entity.InwardDoc;
+import com.steel.product.application.entity.Status;
+
 public class InwardEntryResponseDto {
 
-    private Integer inwardEntryId;
+	private Integer inwardEntryId;
 
-    private PartyDto party;
+	private PartyDto party;
 
-    private String coilNumber;
+	private String coilNumber;
 
-    private String batchNumber;
+	private String batchNumber;
 
-    private String mmId;
+	private String mmId;
 
-    private Date dReceivedDate;
+	private Date dReceivedDate;
 
-    private Date dBillDate;
+	private Date dBillDate;
 
-    private String vLorryNo;
+	private String vLorryNo;
 
-    private Date dInvoiceDate;
+	private Date dInvoiceDate;
 
-    private String customerCoilId;
+	private String customerCoilId;
 
-    private String customerInvoiceNo;
+	private String customerInvoiceNo;
 
-    private String customerBatchId;
+	private String customerBatchId;
 
-    private String purposeType;
+	private String purposeType;
 
-    private String testCertificateNumber;
+	private String testCertificateNumber;
 
-    private String testCertificateFileUrl;
+	private String testCertificateFileUrl;
 
-    private String vInvoiceNo;
+	private String vInvoiceNo;
 
-    private MaterialResponseDto material;
+	private MaterialResponseDto material;
 
-    private MaterialGradeDto materialGrade;
+	private MaterialGradeDto materialGrade;
 
-    private float fWidth;
+	private float fWidth;
 
-    private float fThickness;
+	private float fThickness;
 
-    private float fLength;
+	private float fLength;
 
-    private float fQuantity;
+	private float fQuantity;
 
-    private float grossWeight;
+	private float grossWeight;
 
-    private Status status;
+	private Status status;
 
-    private String vProcess;
+	private String vProcess;
 
-    private String tdcNo;
-    
-    private Float fpresent;
+	private String tdcNo;
 
-    private BigDecimal valueOfGoods;
+	private Float fpresent;
 
-    private float billedweight;
+	private BigDecimal valueOfGoods;
 
-    private String parentCoilNumber;
+	private float billedweight;
 
-    private int vParentBundleNumber;
+	private String parentCoilNumber;
 
-    private String remarks;
+	private int vParentBundleNumber;
 
-    private int createdBy;
+	private String remarks;
 
-    private String createdByName;
+	private int createdBy;
 
-    private int updatedBy;
+	private String createdByName;
 
-    private Date createdOn;
+	private int updatedBy;
 
-    private Date updatedOn;
+	private Date createdOn;
 
-    private Boolean isDeleted;
+	private Date updatedOn;
 
-    private List<InwardDoc> docs;
+	private Boolean isDeleted;
 
-    private List<InstructionResponseDto> instruction;
+	private List<InwardDoc> docs;
 
-    private Float inStockWeight;
+	private List<InstructionResponseDto> instruction;
 
-    private Float availableLength;
+	private Float inStockWeight;
 
-    private Float standardLength;
+	private Float availableLength;
+
+	private Float standardLength;
 
 	private Float scrapWeight;
 
@@ -104,8 +105,12 @@ public class InwardEntryResponseDto {
 
 	private String leafcategoryName;
 
+	private BigDecimal oDiameter;
+
+	private Integer noofpieces;
+
 	private long ageing;
-    
+
 	private Float ys;
 
 	private Float uts;
@@ -115,258 +120,258 @@ public class InwardEntryResponseDto {
 	private String sono;
 
 	private String allocatedMmid;
-	
+
 	private String invoicecopyFileurl;
-    
-    public Integer getInwardEntryId() {
-        return inwardEntryId;
-    }
 
-    public void setInwardEntryId(Integer inwardEntryId) {
-        this.inwardEntryId = inwardEntryId;
-    }
+	public Integer getInwardEntryId() {
+		return inwardEntryId;
+	}
 
-    public PartyDto getParty() {
-        return party;
-    }
+	public void setInwardEntryId(Integer inwardEntryId) {
+		this.inwardEntryId = inwardEntryId;
+	}
 
-    public void setParty(PartyDto party) {
-        this.party = party;
-    }
+	public PartyDto getParty() {
+		return party;
+	}
 
-    public String getCoilNumber() {
-        return coilNumber;
-    }
+	public void setParty(PartyDto party) {
+		this.party = party;
+	}
 
-    public void setCoilNumber(String coilNumber) {
-        this.coilNumber = coilNumber;
-    }
+	public String getCoilNumber() {
+		return coilNumber;
+	}
 
-    public String getBatchNumber() {
-        return batchNumber;
-    }
+	public void setCoilNumber(String coilNumber) {
+		this.coilNumber = coilNumber;
+	}
 
-    public void setBatchNumber(String batchNumber) {
-        this.batchNumber = batchNumber;
-    }
+	public String getBatchNumber() {
+		return batchNumber;
+	}
 
-    public Date getdReceivedDate() {
-        return dReceivedDate;
-    }
+	public void setBatchNumber(String batchNumber) {
+		this.batchNumber = batchNumber;
+	}
 
-    public void setdReceivedDate(Date dReceivedDate) {
-        this.dReceivedDate = dReceivedDate;
-    }
+	public Date getdReceivedDate() {
+		return dReceivedDate;
+	}
 
-    public Date getdBillDate() {
-        return dBillDate;
-    }
+	public void setdReceivedDate(Date dReceivedDate) {
+		this.dReceivedDate = dReceivedDate;
+	}
 
-    public void setdBillDate(Date dBillDate) {
-        this.dBillDate = dBillDate;
-    }
+	public Date getdBillDate() {
+		return dBillDate;
+	}
 
-    public String getvLorryNo() {
-        return vLorryNo;
-    }
+	public void setdBillDate(Date dBillDate) {
+		this.dBillDate = dBillDate;
+	}
 
-    public void setvLorryNo(String vLorryNo) {
-        this.vLorryNo = vLorryNo;
-    }
+	public String getvLorryNo() {
+		return vLorryNo;
+	}
 
-    public Date getdInvoiceDate() {
-        return dInvoiceDate;
-    }
+	public void setvLorryNo(String vLorryNo) {
+		this.vLorryNo = vLorryNo;
+	}
 
-    public void setdInvoiceDate(Date dInvoiceDate) {
-        this.dInvoiceDate = dInvoiceDate;
-    }
+	public Date getdInvoiceDate() {
+		return dInvoiceDate;
+	}
 
-    public String getCustomerCoilId() {
-        return customerCoilId;
-    }
+	public void setdInvoiceDate(Date dInvoiceDate) {
+		this.dInvoiceDate = dInvoiceDate;
+	}
 
-    public void setCustomerCoilId(String customerCoilId) {
-        this.customerCoilId = customerCoilId;
-    }
+	public String getCustomerCoilId() {
+		return customerCoilId;
+	}
 
-    public String getCustomerInvoiceNo() {
-        return customerInvoiceNo;
-    }
+	public void setCustomerCoilId(String customerCoilId) {
+		this.customerCoilId = customerCoilId;
+	}
 
-    public void setCustomerInvoiceNo(String customerInvoiceNo) {
-        this.customerInvoiceNo = customerInvoiceNo;
-    }
+	public String getCustomerInvoiceNo() {
+		return customerInvoiceNo;
+	}
 
-    public String getCustomerBatchId() {
-        return customerBatchId;
-    }
+	public void setCustomerInvoiceNo(String customerInvoiceNo) {
+		this.customerInvoiceNo = customerInvoiceNo;
+	}
 
-    public void setCustomerBatchId(String customerBatchId) {
-        this.customerBatchId = customerBatchId;
-    }
+	public String getCustomerBatchId() {
+		return customerBatchId;
+	}
 
-    public String getPurposeType() {
-        return purposeType;
-    }
+	public void setCustomerBatchId(String customerBatchId) {
+		this.customerBatchId = customerBatchId;
+	}
 
-    public void setPurposeType(String purposeType) {
-        this.purposeType = purposeType;
-    }
+	public String getPurposeType() {
+		return purposeType;
+	}
 
-    public String getTestCertificateNumber() {
-        return testCertificateNumber;
-    }
+	public void setPurposeType(String purposeType) {
+		this.purposeType = purposeType;
+	}
 
-    public void setTestCertificateNumber(String testCertificateNumber) {
-        this.testCertificateNumber = testCertificateNumber;
-    }
+	public String getTestCertificateNumber() {
+		return testCertificateNumber;
+	}
 
-    public String getTestCertificateFileUrl() {
-        return testCertificateFileUrl;
-    }
+	public void setTestCertificateNumber(String testCertificateNumber) {
+		this.testCertificateNumber = testCertificateNumber;
+	}
 
-    public void setTestCertificateFileUrl(String testCertificateFileUrl) {
-        this.testCertificateFileUrl = testCertificateFileUrl;
-    }
+	public String getTestCertificateFileUrl() {
+		return testCertificateFileUrl;
+	}
 
-    public String getvInvoiceNo() {
-        return vInvoiceNo;
-    }
+	public void setTestCertificateFileUrl(String testCertificateFileUrl) {
+		this.testCertificateFileUrl = testCertificateFileUrl;
+	}
 
-    public void setvInvoiceNo(String vInvoiceNo) {
-        this.vInvoiceNo = vInvoiceNo;
-    }
+	public String getvInvoiceNo() {
+		return vInvoiceNo;
+	}
 
-    public MaterialResponseDto getMaterial() {
-        return material;
-    }
+	public void setvInvoiceNo(String vInvoiceNo) {
+		this.vInvoiceNo = vInvoiceNo;
+	}
 
-    public void setMaterial(MaterialResponseDto material) {
-        this.material = material;
-    }
+	public MaterialResponseDto getMaterial() {
+		return material;
+	}
 
-    public MaterialGradeDto getMaterialGrade() {
-        return materialGrade;
-    }
+	public void setMaterial(MaterialResponseDto material) {
+		this.material = material;
+	}
 
-    public void setMaterialGrade(MaterialGradeDto materialGrade) {
-        this.materialGrade = materialGrade;
-    }
+	public MaterialGradeDto getMaterialGrade() {
+		return materialGrade;
+	}
 
-    public float getfWidth() {
-        return fWidth;
-    }
+	public void setMaterialGrade(MaterialGradeDto materialGrade) {
+		this.materialGrade = materialGrade;
+	}
 
-    public void setfWidth(float fWidth) {
-        this.fWidth = fWidth;
-    }
+	public float getfWidth() {
+		return fWidth;
+	}
 
-    public float getfThickness() {
-        return fThickness;
-    }
+	public void setfWidth(float fWidth) {
+		this.fWidth = fWidth;
+	}
 
-    public void setfThickness(float fThickness) {
-        this.fThickness = fThickness;
-    }
+	public float getfThickness() {
+		return fThickness;
+	}
 
-    public float getfLength() {
-        return fLength;
-    }
+	public void setfThickness(float fThickness) {
+		this.fThickness = fThickness;
+	}
 
-    public void setfLength(float fLength) {
-        this.fLength = fLength;
-    }
+	public float getfLength() {
+		return fLength;
+	}
 
-    public float getfQuantity() {
-        return fQuantity;
-    }
+	public void setfLength(float fLength) {
+		this.fLength = fLength;
+	}
 
-    public void setfQuantity(float fQuantity) {
-        this.fQuantity = fQuantity;
-    }
+	public float getfQuantity() {
+		return fQuantity;
+	}
 
-    public float getGrossWeight() {
-        return grossWeight;
-    }
+	public void setfQuantity(float fQuantity) {
+		this.fQuantity = fQuantity;
+	}
 
-    public void setGrossWeight(float grossWeight) {
-        this.grossWeight = grossWeight;
-    }
+	public float getGrossWeight() {
+		return grossWeight;
+	}
 
-    public Status getStatus() {
-        return status;
-    }
+	public void setGrossWeight(float grossWeight) {
+		this.grossWeight = grossWeight;
+	}
 
-    public void setStatus(Status status) {
-        this.status = status;
-    }
+	public Status getStatus() {
+		return status;
+	}
 
-    public String getvProcess() {
-        return vProcess;
-    }
+	public void setStatus(Status status) {
+		this.status = status;
+	}
 
-    public void setvProcess(String vProcess) {
-        this.vProcess = vProcess;
-    }
+	public String getvProcess() {
+		return vProcess;
+	}
 
-    public Float getFpresent() {
-        return fpresent;
-    }
+	public void setvProcess(String vProcess) {
+		this.vProcess = vProcess;
+	}
 
-    public void setFpresent(Float fpresent) {
-        this.fpresent = fpresent;
-    }
+	public Float getFpresent() {
+		return fpresent;
+	}
 
-    public BigDecimal getValueOfGoods() {
-        return valueOfGoods;
-    }
+	public void setFpresent(Float fpresent) {
+		this.fpresent = fpresent;
+	}
 
-    public void setValueOfGoods(BigDecimal valueOfGoods) {
-        this.valueOfGoods = valueOfGoods;
-    }
+	public BigDecimal getValueOfGoods() {
+		return valueOfGoods;
+	}
 
-    public float getBilledweight() {
-        return billedweight;
-    }
+	public void setValueOfGoods(BigDecimal valueOfGoods) {
+		this.valueOfGoods = valueOfGoods;
+	}
 
-    public void setBilledweight(float billedweight) {
-        this.billedweight = billedweight;
-    }
+	public float getBilledweight() {
+		return billedweight;
+	}
 
-    public String getParentCoilNumber() {
-        return parentCoilNumber;
-    }
+	public void setBilledweight(float billedweight) {
+		this.billedweight = billedweight;
+	}
 
-    public void setParentCoilNumber(String parentCoilNumber) {
-        this.parentCoilNumber = parentCoilNumber;
-    }
+	public String getParentCoilNumber() {
+		return parentCoilNumber;
+	}
 
-    public int getvParentBundleNumber() {
-        return vParentBundleNumber;
-    }
+	public void setParentCoilNumber(String parentCoilNumber) {
+		this.parentCoilNumber = parentCoilNumber;
+	}
 
-    public void setvParentBundleNumber(int vParentBundleNumber) {
-        this.vParentBundleNumber = vParentBundleNumber;
-    }
+	public int getvParentBundleNumber() {
+		return vParentBundleNumber;
+	}
 
-    public String getRemarks() {
-        return remarks;
-    }
+	public void setvParentBundleNumber(int vParentBundleNumber) {
+		this.vParentBundleNumber = vParentBundleNumber;
+	}
 
-    public void setRemarks(String remarks) {
-        this.remarks = remarks;
-    }
+	public String getRemarks() {
+		return remarks;
+	}
 
-    public int getCreatedBy() {
-        return createdBy;
-    }
+	public void setRemarks(String remarks) {
+		this.remarks = remarks;
+	}
 
-    public void setCreatedBy(int createdBy) {
-        this.createdBy = createdBy;
-    }
+	public int getCreatedBy() {
+		return createdBy;
+	}
 
-    public String getCreatedByName() {
+	public void setCreatedBy(int createdBy) {
+		this.createdBy = createdBy;
+	}
+
+	public String getCreatedByName() {
 		return createdByName;
 	}
 
@@ -375,76 +380,76 @@ public class InwardEntryResponseDto {
 	}
 
 	public int getUpdatedBy() {
-        return updatedBy;
-    }
+		return updatedBy;
+	}
 
-    public void setUpdatedBy(int updatedBy) {
-        this.updatedBy = updatedBy;
-    }
+	public void setUpdatedBy(int updatedBy) {
+		this.updatedBy = updatedBy;
+	}
 
-    public Date getCreatedOn() {
-        return createdOn;
-    }
+	public Date getCreatedOn() {
+		return createdOn;
+	}
 
-    public void setCreatedOn(Date createdOn) {
-        this.createdOn = createdOn;
-    }
+	public void setCreatedOn(Date createdOn) {
+		this.createdOn = createdOn;
+	}
 
-    public Date getUpdatedOn() {
-        return updatedOn;
-    }
+	public Date getUpdatedOn() {
+		return updatedOn;
+	}
 
-    public void setUpdatedOn(Date updatedOn) {
-        this.updatedOn = updatedOn;
-    }
+	public void setUpdatedOn(Date updatedOn) {
+		this.updatedOn = updatedOn;
+	}
 
-    public Boolean getDeleted() {
-        return isDeleted;
-    }
+	public Boolean getDeleted() {
+		return isDeleted;
+	}
 
-    public void setDeleted(Boolean deleted) {
-        isDeleted = deleted;
-    }
+	public void setDeleted(Boolean deleted) {
+		isDeleted = deleted;
+	}
 
-    public List<InwardDoc> getDocs() {
-        return docs;
-    }
+	public List<InwardDoc> getDocs() {
+		return docs;
+	}
 
-    public void setDocs(List<InwardDoc> docs) {
-        this.docs = docs;
-    }
+	public void setDocs(List<InwardDoc> docs) {
+		this.docs = docs;
+	}
 
-    public List<InstructionResponseDto> getInstruction() {
-        return instruction;
-    }
+	public List<InstructionResponseDto> getInstruction() {
+		return instruction;
+	}
 
-    public void setInstruction(List<InstructionResponseDto> instruction) {
-        this.instruction = instruction;
-    }
+	public void setInstruction(List<InstructionResponseDto> instruction) {
+		this.instruction = instruction;
+	}
 
-    public Float getInStockWeight() {
-        return inStockWeight;
-    }
+	public Float getInStockWeight() {
+		return inStockWeight;
+	}
 
-    public void setInStockWeight(Float inStockWeight) {
-        this.inStockWeight = inStockWeight;
-    }
+	public void setInStockWeight(Float inStockWeight) {
+		this.inStockWeight = inStockWeight;
+	}
 
-    public Float getAvailableLength() {
-        return availableLength;
-    }
+	public Float getAvailableLength() {
+		return availableLength;
+	}
 
-    public void setAvailableLength(Float availableLength) {
-        this.availableLength = availableLength;
-    }
+	public void setAvailableLength(Float availableLength) {
+		this.availableLength = availableLength;
+	}
 
-    public Float getStandardLength() {
-        return standardLength;
-    }
+	public Float getStandardLength() {
+		return standardLength;
+	}
 
-    public void setStandardLength(Float standardLength) {
-        this.standardLength = standardLength;
-    }
+	public void setStandardLength(Float standardLength) {
+		this.standardLength = standardLength;
+	}
 
 	public Float getScrapWeight() {
 		return scrapWeight;
@@ -541,4 +546,24 @@ public class InwardEntryResponseDto {
 	public void setLeafcategoryName(String leafcategoryName) {
 		this.leafcategoryName = leafcategoryName;
 	}
+
+	public BigDecimal getoDiameter() {
+		return oDiameter;
+	}
+
+	public void setoDiameter(BigDecimal oDiameter) {
+		this.oDiameter = oDiameter;
+	}
+
+	public Integer getNoofpieces() {
+		return noofpieces;
+	}
+
+	public void setNoofpieces(Integer noofpieces) {
+		this.noofpieces = noofpieces;
+	}
+	
+	
+	
+	
 }
