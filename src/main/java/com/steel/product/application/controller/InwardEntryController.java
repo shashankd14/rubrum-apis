@@ -12,6 +12,7 @@ import com.steel.product.application.entity.InwardEntry;
 import com.steel.product.application.oauth.service.UserInfoService;
 import com.steel.product.application.service.*;
 import com.steel.product.application.util.CommonUtil;
+import com.steel.product.jswone.entity.MaterialMasterJswEntity;
 import com.steel.product.jswone.service.MaterialMasterJswService;
 
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -534,7 +535,13 @@ public class InwardEntryController {
 			InwardEntry entry = this.inwdEntrySvc.getByCoilNumber(coilNumber.replace("\n", ""));
 			if (entry == null)
 				throw new RuntimeException("Entry coilNumber id not found - " + coilNumber);
-			return new ResponseEntity<Object>(InwardEntry.valueOfResponse(entry), HttpStatus.OK);
+			InwardEntryResponseDto response = InwardEntry.valueOfResponse(entry);
+			MaterialMasterJswEntity material = materialService.getMaterialByMmId(entry.getMmId());
+			if (material != null && material.getLeafcategoryId() != null) {
+				response.setLeafcategoryId(material.getLeafcategoryId());
+				response.setLeafcategoryName(materialService.getLeafCategoryMap().get(material.getLeafcategoryId()));
+			}
+			return new ResponseEntity<Object>(response, HttpStatus.OK);
 		} catch (Exception e) {
 			e.printStackTrace();
 			return new ResponseEntity<Object>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);

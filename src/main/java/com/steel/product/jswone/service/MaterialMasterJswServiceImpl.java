@@ -24,6 +24,7 @@ import com.steel.product.jswone.entity.CoatingtypeMasterJswEntity;
 import com.steel.product.jswone.entity.FormMasterJswEntity;
 import com.steel.product.jswone.entity.GradeMasterJswEntity;
 import com.steel.product.jswone.entity.LeafCategoryJswEntity;
+import com.steel.product.jswone.entity.MaterialMasterJswEntity;
 import com.steel.product.jswone.entity.ProductMasterJswEntity;
 import com.steel.product.jswone.entity.SubCategoryJswEntity;
 import com.steel.product.jswone.entity.SubgradeMasterJswEntity;
@@ -261,6 +262,14 @@ public class MaterialMasterJswServiceImpl implements MaterialMasterJswService {
 			map.put(Integer.parseInt(result[0].toString()), result[1].toString());
 		}
 		return map;
+	}
+
+	@Override
+	public MaterialMasterJswEntity getMaterialByMmId(String mmId) {
+		if (mmId == null || mmId.trim().isEmpty()) {
+			return null;
+		}
+		return materialMasterJswRepository.findFirstByMmId(mmId);
 	}
 
 	@Override

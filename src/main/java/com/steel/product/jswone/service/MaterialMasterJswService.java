@@ -11,6 +11,7 @@ import com.steel.product.jswone.entity.CoatingtypeMasterJswEntity;
 import com.steel.product.jswone.entity.FormMasterJswEntity;
 import com.steel.product.jswone.entity.GradeMasterJswEntity;
 import com.steel.product.jswone.entity.LeafCategoryJswEntity;
+import com.steel.product.jswone.entity.MaterialMasterJswEntity;
 import com.steel.product.jswone.entity.ProductMasterJswEntity;
 import com.steel.product.jswone.entity.SubCategoryJswEntity;
 import com.steel.product.jswone.entity.SubgradeMasterJswEntity;
@@ -55,6 +56,8 @@ public interface MaterialMasterJswService {
 	Map<Integer, String> getSubCategoryMap();
 
 	Map<Integer, String> getLeafCategoryMap();
+
+	MaterialMasterJswEntity getMaterialByMmId(String mmId);
 
 	Map<Integer, String> getCoatingMap();
 

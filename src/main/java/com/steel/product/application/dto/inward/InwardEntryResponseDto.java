@@ -100,6 +100,10 @@ public class InwardEntryResponseDto {
 
 	private Float scrapWeight;
 
+	private Integer leafcategoryId;
+
+	private String leafcategoryName;
+
 	private long ageing;
     
 	private Float ys;
@@ -520,5 +524,21 @@ public class InwardEntryResponseDto {
 
 	public void setAllocatedMmid(String allocatedMmid) {
 		this.allocatedMmid = allocatedMmid;
+	}
+
+	public Integer getLeafcategoryId() {
+		return leafcategoryId;
+	}
+
+	public void setLeafcategoryId(Integer leafcategoryId) {
+		this.leafcategoryId = leafcategoryId;
+	}
+
+	public String getLeafcategoryName() {
+		return leafcategoryName;
+	}
+
+	public void setLeafcategoryName(String leafcategoryName) {
+		this.leafcategoryName = leafcategoryName;
 	}
 }
