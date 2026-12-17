@@ -23,6 +23,11 @@ public final class TradingErrors {
 
     public static ResponseEntity<Object> failure(String action, Throwable error, String context) {
         String where = context == null ? "" : " (" + context + ")";
+        // A @Repository's exception translation wraps validation errors; show the original message.
+        if (error instanceof org.springframework.dao.InvalidDataAccessApiUsageException
+                && error.getCause() instanceof IllegalArgumentException) {
+            error = error.getCause();
+        }
         if (error instanceof ResponseStatusException) {
             ResponseStatusException status = (ResponseStatusException) error;
             String message = status.getReason() != null ? status.getReason() : "Could not " + action + ".";
