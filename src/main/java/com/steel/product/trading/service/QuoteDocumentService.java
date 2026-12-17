@@ -198,7 +198,9 @@ public class QuoteDocumentService {
 		return output.toByteArray();
 	}
 
-	/** Emails the customer copy; returns a short result for the screen and records the attempt. */
+	/** Emails the customer copy; returns a short result for the screen and records the attempt.
+	 * Transactional because the pool runs with auto-commit off: without it the log row is never committed. */
+	@org.springframework.transaction.annotation.Transactional
 	public Map<String, Object> email(Integer enquiryId, boolean proforma, String to, Integer userId) {
 		Map<String, Object> result = new LinkedHashMap<>();
 		String address = to != null && !to.trim().isEmpty() ? to.trim() : customerEmail(enquiryId);
