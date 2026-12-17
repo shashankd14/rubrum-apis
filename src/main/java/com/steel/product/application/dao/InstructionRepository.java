@@ -279,15 +279,17 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
 	@Transactional
 	@Query(value = "UPDATE product_instruction SET fg_inv_stts = :fgInvStts WHERE fg_reference_id = :fgReferenceId", nativeQuery = true)
 	public int updateFgInvStatus(@Param("fgReferenceId") String fgReferenceId, @Param("fgInvStts") String fgInvStts);
-	
-	@Query(value = " select round((actualweight / 1000),3), mmid,coilnumber, batch_id, round((additional_weight / 1000),3) from ( "
+
+	@Query(value = "select round(sum(actualweight) / 1000, 3), mmid, coilnumber, max(batch_id), "
+			+ " round(sum(coalesce(additional_weight, 0)) / 1000, 3) from ( "
 			+ " SELECT ins.mmid, ins.actualweight, "
-			+ " (select inw.mm_id from product_tblinwardentry inw where inw.inwardentryid = ins.inwardid limit 1) inwmmid, "
 			+ " (SELECT inw.coilnumber FROM product_tblinwardentry inw WHERE inw.inwardentryid=ins.inwardid LIMIT 1) coilnumber,"
-			+ " (SELECT inw.batch_id FROM product_tblinwardentry inw WHERE inw.inwardentryid=ins.inwardid LIMIT 1) batch_id, additional_weight"
+			+ " (SELECT inw.batch_id FROM product_tblinwardentry inw WHERE inw.inwardentryid=ins.inwardid LIMIT 1) batch_id, "
+			+ " ins.additional_weight "
 			+ " FROM product_tbl_delivery_details dc, product_instruction ins "
 			+ " WHERE ins.deliveryid=dc.deliveryid and dc.deliveryid = :dcId ) a "
-			+ " where mmid = :mmid", nativeQuery = true)
+			+ " where mmid = :mmid "
+			+ " group by mmid, coilnumber", nativeQuery = true)
 	public List<Object[]> prepareInvAdjustmentFrom(Integer dcId, String mmid);
 	
 	@Modifying
