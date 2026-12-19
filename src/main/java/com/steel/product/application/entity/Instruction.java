@@ -20,7 +20,6 @@ import javax.persistence.Table;
 
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
-import org.springframework.data.annotation.Transient;
 
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import com.steel.product.application.dto.instruction.InstructionResponseDto;
@@ -236,6 +235,9 @@ public class Instruction {
 		instructionResponseDto.setActualYieldLossRatio(instruction.getPartDetails() != null ? instruction.getPartDetails().getActualYieldLossRatio(): null);
 		instructionResponseDto.setPdfS3Url(instruction.getPartDetails() != null ? instruction.getPartDetails().getPdfS3Url() : null);
 		instructionResponseDto.setSono(instruction.getSono());
+		instructionResponseDto.setFgReferenceId(instruction.getFgReferenceId());
+		instructionResponseDto.setFgInvStts(instruction.getFgInvStts());
+		instructionResponseDto.setFgInvResponse(instruction.getFgInvResponse());
 		return instructionResponseDto;
     }
 

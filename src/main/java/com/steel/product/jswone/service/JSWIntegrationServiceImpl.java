@@ -1287,9 +1287,10 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 					: instructionIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
 		}
 		log.info("FG inventory adjustment for inwardId " + inwardId + ", instructionIds " + ids);
+		List<Object[]> fgDetails = (inwardId == null || ids.isEmpty()) ? new ArrayList<>()
+				: instructionRepository.prepareFgInvAdjustmentRequest(inwardId, ids);
 
 		// Header rows (one per toSku) - like prepareInvAdjustmentRequest for a DC
-		List<Object[]> fgDetails = (inwardId == null || ids.isEmpty()) ? new ArrayList<>(): instructionRepository.prepareFgInvAdjustmentRequest(inwardId, ids);
 		if (fgDetails.isEmpty()) {
 			response.setCode("NO_PACKETS");
 			response.setMessage("No finished packets for FG inventory adjustment (inwardId " + inwardId + ")");

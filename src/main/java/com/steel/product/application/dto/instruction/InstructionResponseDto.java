@@ -114,4 +114,10 @@ public class InstructionResponseDto {
 
 	private BigDecimal actualYieldLossRatio;
 
+	private String fgReferenceId;
+
+	private String fgInvStts;
+
+	private String fgInvResponse;
+
 }
