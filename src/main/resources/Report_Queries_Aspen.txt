@@ -76,9 +76,188 @@
 								
 2. Stock Details Report:
 							
-=====================	NEw query as on 5th Dec 2026
+=====================	NEw query as on 19th Dec 2026 (previous 5th Dec query kept below as stock_details_report_vw_bkp_19dec2026)
 							
-					CREATE or replace VIEW stock_details_report_vw AS	
+					-- New query as on 19th Dec 2026: coil total = Stock Report in_stock_weight
+					-- (packets + one RM / RM Coil Balance Weight row per coil; LEFT JOIN so coils with no live packets still show; DECIMAL rounding)
+					CREATE or replace VIEW stock_details_report_vw AS
+					WITH base AS (
+					    SELECT s.*, 0 AS sort_order
+					    FROM (
+					        -- instruction-level rows (packets)
+					        SELECT
+					            CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+					            inwardentryid,
+					            coilnumber,
+					            customerbatchid,
+					            CAST(DATEDIFF(curdate(), date_format(child.updatedon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+					            CAST(DATEDIFF(curdate(), date_format(parent.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+					            CAST(date_format(child.updatedon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+					            CAST(date_format(parent.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+					            batchnumber,
+					            CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = parent.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+					            batchnumber AS mothercoilno,
+					            CAST(instructionid AS CHAR) COLLATE utf8mb4_0900_ai_ci AS packet_id,
+					            CASE WHEN SUBSTRING(coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+					                 WHEN SUBSTRING(coilnumber, 1, 1) = 'A' THEN 'Anekal'
+					                 WHEN SUBSTRING(coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+					                 ELSE '' END AS epalocation,
+					            CAST((SELECT vdescription FROM product_tblmatdescription WHERE nmatid = parent.nmatid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+					            CAST((SELECT gradename FROM product_material_grades WHERE gradeid = parent.materialgradeid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+					            fthickness,
+					            tdc_no,
+					            CAST((SELECT classification_name FROM product_packet_classification WHERE classification_id = child.packet_classification_id) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS classification_tag,
+					            CAST((SELECT tag_name FROM product_enduser_tags WHERE tag_id = child.enduser_tag_id) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+					            CASE WHEN actualwidth > 0 THEN actualwidth ELSE plannedwidth END actualwidth,
+					            CASE WHEN child.processid = 2 THEN CAST('coil' AS CHAR) COLLATE utf8mb4_0900_ai_ci
+					                 ELSE CAST((CASE WHEN actuallength > 0 THEN actuallength ELSE plannedlength END) AS CHAR) COLLATE utf8mb4_0900_ai_ci
+					            END AS actuallength,
+					            CASE WHEN actualweight > 0 THEN actualweight ELSE plannedweight END AS actualweight,
+					            (SELECT COUNT(DISTINCT inss.instructionid) FROM product_instruction inss
+					              WHERE inss.inwardid = parent.inwardentryid AND inss.status != 4 AND inss.parentgroupid = child.groupid) AS siltcutcnt,
+					            CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+					            npartyid,
+					            CASE WHEN processid IN (1, 3) THEN COALESCE(actualnoofpieces, plannednoofpieces) ELSE 0 END noofpieces
+					        FROM product_tblinwardentry parent, product_instruction child
+					        WHERE child.isdeleted = 0
+					          AND parent.inwardentryid = child.inwardid
+					          AND parent.vstatus != 4
+					          AND parent.coilnumber <> ''
+					          AND child.status != 4
+					    ) s
+					    WHERE CASE WHEN siltcutcnt > 0 THEN 1 = 2 ELSE 1 = 1 END
+					),
+
+					-- packet weight per coil, in tonnes, rounded per row exactly as the final SELECT rounds it
+					used AS (
+					    -- DECIMAL (not DOUBLE) so the sums are exact and never give -0.0
+					    SELECT inwardentryid, SUM(CAST(ROUND(actualweight / 1000, 3) AS DECIMAL(18,3))) AS used_t
+					    FROM base
+					    GROUP BY inwardentryid
+					),
+
+					-- one RM / balance row per coil of the Stock Report
+					bal AS (
+					    SELECT
+					        CAST(date_format(curdate(), '%d-%m-%Y') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS curdate,
+					        p.inwardentryid,
+					        p.coilnumber,
+					        p.customerbatchid,
+					        CAST(DATEDIFF(curdate(), date_format(p.updatedon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS fgage,
+					        CAST(DATEDIFF(curdate(), date_format(p.createdon, '%Y-%m-%d')) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilage,
+					        CAST(date_format(p.updatedon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS finishingdate,
+					        CAST(date_format(p.createdon, '%Y-%m-%d') AS CHAR) COLLATE utf8mb4_0900_ai_ci AS coilinwarddate,
+					        p.batchnumber,
+					        CAST((SELECT partyname FROM product_tblpartydetails party WHERE party.npartyid = p.npartyid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS partyname,
+					        p.batchnumber AS mothercoilno,
+					        CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS packet_id,
+					        CASE WHEN SUBSTRING(p.coilnumber, 1, 1) = 'B' THEN 'Bidadi'
+					             WHEN SUBSTRING(p.coilnumber, 1, 1) = 'A' THEN 'Anekal'
+					             WHEN SUBSTRING(p.coilnumber, 1, 1) = 'M' THEN 'Medahalli'
+					             ELSE '' END AS epalocation,
+					        CAST((SELECT vdescription FROM product_tblmatdescription WHERE nmatid = p.nmatid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialdesc,
+					        CAST((SELECT gradename FROM product_material_grades WHERE gradeid = p.materialgradeid) AS CHAR) COLLATE utf8mb4_0900_ai_ci AS materialgrade,
+					        p.fthickness,
+					        p.tdc_no,
+					        CASE WHEN p.vstatus = 1 AND u.inwardentryid IS NULL
+					             THEN CAST('RM' AS CHAR) COLLATE utf8mb4_0900_ai_ci
+					             ELSE CAST('RM Coil Balance Weight' AS CHAR) COLLATE utf8mb4_0900_ai_ci
+					        END AS classification_tag,
+					        CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS endusertagname,
+					        p.fwidth AS actualwidth,
+					        CASE WHEN p.vstatus = 1 AND u.inwardentryid IS NULL
+					             THEN CAST(p.flength AS CHAR) COLLATE utf8mb4_0900_ai_ci
+					             ELSE CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci
+					        END AS actuallength,
+					        -- kg, so the final ROUND(actualweight/1000,3) returns exactly the balance in tonnes
+					        (CAST(ROUND(COALESCE(p.in_stock_weight, 0) / 1000, 3) AS DECIMAL(18,3)) - COALESCE(u.used_t, 0)) * 1000 AS actualweight,
+					        0 AS siltcutcnt,
+					        CAST('' AS CHAR) COLLATE utf8mb4_0900_ai_ci AS remarks,
+					        p.npartyid,
+					        0 AS noofpieces,
+					        1 AS sort_order
+					    FROM product_tblinwardentry p
+					    LEFT JOIN used u ON u.inwardentryid = p.inwardentryid
+					    WHERE p.vstatus != 4
+					      AND p.coilnumber <> ''
+					      AND (   u.inwardentryid IS NOT NULL                              -- coil has packets: always show balance
+					           OR ROUND(COALESCE(p.in_stock_weight, 0) / 1000, 3) <> 0 )   -- no packets: only if stock is left
+					),
+
+					allrows AS (
+					    SELECT * FROM base
+					    UNION ALL
+					    SELECT * FROM bal
+					)
+
+					SELECT ROW_NUMBER() OVER (ORDER BY inwardentryid DESC, sort_order, packet_id) AS id,
+					       inwardentryid,
+					       coilnumber,
+					       curdate() AS currentdate,
+					       finishingdate, coilinwarddate,
+					       'ASPEN' AS epaname,
+					       epalocation,
+					       coilage, fgage,
+					       CASE WHEN classification_tag = 'FG' THEN 'FG'
+					            WHEN classification_tag = '001 - FG PRIME' THEN 'FG'
+					            WHEN classification_tag = '401 - WIP(FG)' THEN 'WIP'
+					            WHEN classification_tag = '402 - WIP(EDGETRIM)' THEN 'WIP'
+					            WHEN classification_tag = '403 - WIP(CUTENDS)' THEN 'WIP'
+					            WHEN classification_tag = '404 - WIP SFG (CTL PENDING)' THEN 'WIP'
+					            WHEN classification_tag = '405 - WIP PACKING' THEN 'WIP'
+					            WHEN classification_tag = '406 - WIP - QCH(RM DEFECT)' THEN 'WIP'
+					            WHEN classification_tag = '407 - WIP - QCH(PROCESS DEFECT)' THEN 'WIP'
+					            WHEN classification_tag = '408 - WIP - QCH(PLANNING DEFECT)' THEN 'WIP'
+					            WHEN classification_tag = '301 - SLITTING CUTENDS' THEN 'Mixed Scrap'
+					            WHEN classification_tag = '303 - WCTL CUTENDS' THEN 'Mixed Scrap'
+					            WHEN classification_tag = '304 - TAIL END FULL SHEET/NCO' THEN 'Mixed Scrap'
+					            WHEN classification_tag = '302 - NCTL CUTENDS' THEN 'Mixed Scrap'
+					            WHEN classification_tag = '305 - EDGETRIM' THEN 'Mixed Scrap'
+					            WHEN classification_tag = '306 - ASSORTED COIL' THEN 'Mixed Scrap'
+					            WHEN classification_tag = 'RM' THEN 'RM Coil'
+					            WHEN classification_tag = 'RM (WIP)' THEN classification_tag
+					            WHEN classification_tag = 'WIP(SFCP)' THEN classification_tag
+					            WHEN classification_tag = 'RM Coil Balance Weight' THEN classification_tag
+					            WHEN classification_tag IS NOT NULL THEN 'Quality Issue'
+					            ELSE classification_tag END classification_tag,
+					       materialdesc,
+					       endusertagname,
+					       batchnumber AS parentbatch,
+					       customerbatchid AS epainputbatch,
+					       packet_id,
+					       materialgrade,
+					       ROUND(fthickness, 2) fthickness,
+					       tdc_no,
+					       ROUND(actualwidth, 2) actualwidth,
+					       ROUND(actuallength, 2) actuallength,
+					       CASE WHEN classification_tag = 'FG' THEN ''
+					            WHEN classification_tag = '001 - FG PRIME' THEN ''
+					            WHEN classification_tag = '401 - WIP(FG)' THEN 'WIP(FG)'
+					            WHEN classification_tag = '402 - WIP(EDGETRIM)' THEN 'WIP(EDGETRIM)'
+					            WHEN classification_tag = '403 - WIP(CUTENDS)' THEN 'WIP(CUTENDS)'
+					            WHEN classification_tag = '404 - WIP SFG (CTL PENDING)' THEN 'WIP SFG (CTL PENDING)'
+					            WHEN classification_tag = '405 - WIP PACKING' THEN 'WIP PACKING'
+					            WHEN classification_tag = '406 - WIP - QCH(RM DEFECT)' THEN 'WIP - QCH(RM DEFECT)'
+					            WHEN classification_tag = '407 - WIP - QCH(PROCESS DEFECT)' THEN 'WIP - QCH(PROCESS DEFECT)'
+					            WHEN classification_tag = '408 - WIP - QCH(PLANNING DEFECT)' THEN 'WIP - QCH(PLANNING DEFECT)'
+					            WHEN classification_tag = 'RM' THEN ''
+					            WHEN classification_tag = 'RM (WIP)' THEN ''
+					            WHEN classification_tag = 'WIP(SFCP)' THEN ''
+					            WHEN classification_tag = 'RM Coil Balance Weight' THEN ''
+					            WHEN classification_tag IS NOT NULL THEN classification_tag
+					            ELSE classification_tag END quality,
+					       ROUND((actualweight / 1000), 3) netweight,
+					       '' clubbedbundleno,
+					       npartyid AS party_id,
+					       noofpieces
+					FROM allrows
+					-- WHERE coilnumber = 'A44536'      -- to test with one coil
+					ORDER BY inwardentryid DESC, sort_order, packet_id;
+
+
+
+					-- Previous query (5th Dec 2026), kept as backup view
+					CREATE or replace VIEW stock_details_report_vw_bkp_19dec2026 AS
 					WITH base AS (
 						SELECT s.*, 0 AS sort_order
 						FROM (

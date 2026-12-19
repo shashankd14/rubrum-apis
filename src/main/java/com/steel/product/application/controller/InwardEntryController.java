@@ -261,24 +261,24 @@ public class InwardEntryController {
 			inwardEntry.setvInvoiceNo(inwarddto.getInvoiceNumber());
 			inwardEntry.setdInvoiceDate(Timestamp.valueOf(inwarddto.getInvoiceDate()));
 			inwardEntry.setInwardType( inwarddto.getInwardType() );
-			inwardEntry.setCustomerCoilId(inwarddto.getCustomerCoilId());
-			inwardEntry.setCustomerBatchId(inwarddto.getCustomerBatchId());
+			//inwardEntry.setCustomerCoilId(inwarddto.getCustomerCoilId());
+			//inwardEntry.setCustomerBatchId(inwarddto.getCustomerBatchId());
 
 			inwardEntry.setMaterial(this.matDescService.getMatById(inwarddto.getMaterialId()));
 			inwardEntry.setMaterialGrade(matGradeService.getById(inwarddto.getMaterialGradeId()));
 
 			inwardEntry.setfWidth(inwarddto.getWidth());
-			inwardEntry.setfThickness(inwarddto.getThickness());
+			//inwardEntry.setfThickness(inwarddto.getThickness());
 			inwardEntry.setfLength(inwarddto.getLength());
-			inwardEntry.setfQuantity(inwarddto.getPresentWeight());
-			inwardEntry.setGrossWeight(inwarddto.getGrossWeight());
-			inwardEntry.setStatus(this.statusService.getStatusById(inwarddto.getStatusId()));
+			//inwardEntry.setfQuantity(inwarddto.getPresentWeight());
+			//inwardEntry.setGrossWeight(inwarddto.getGrossWeight());
+			//inwardEntry.setStatus(this.statusService.getStatusById(inwarddto.getStatusId()));
 			
 			inwardEntry.setvProcess(inwarddto.getProcess());
 			if (inwarddto.getTdcNo() != null && inwarddto.getTdcNo().length() > 0) {
 				inwardEntry.setTdcNo(inwarddto.getTdcNo());
 			}
-			inwardEntry.setFpresent(inwarddto.getPresentWeight());
+			//inwardEntry.setFpresent(inwarddto.getPresentWeight());
 			inwardEntry.setBilledweight(0);
 			inwardEntry.setParentCoilNumber(null);
 			inwardEntry.setvParentBundleNumber(0);

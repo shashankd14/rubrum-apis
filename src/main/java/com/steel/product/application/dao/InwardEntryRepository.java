@@ -23,6 +23,15 @@ import static org.hibernate.jpa.QueryHints.HINT_PASS_DISTINCT_THROUGH;
 @Repository
 public interface InwardEntryRepository extends JpaRepository<InwardEntry, Integer> {
 
+	/**
+	 * Loads the coil with SELECT ... FOR UPDATE, so two requests planning on the same coil
+	 * run one after the other instead of overwriting each other's fpresent / available length.
+	 * Must be called inside a transaction; the lock is released at commit / rollback.
+	 */
+	@org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
+	@Query("select inw from InwardEntry inw where inw.inwardEntryId = :inwardId")
+	Optional<InwardEntry> findByIdForUpdate(@Param("inwardId") Integer inwardId);
+
     @Query(nativeQuery = true, value = "select * from product_tblinwardentry where nPartyId= :partyId order by dReceivedDate ")
     List<InwardEntry> getInwardEntriesByPartyId(@Param("partyId") Integer paramInteger);
 

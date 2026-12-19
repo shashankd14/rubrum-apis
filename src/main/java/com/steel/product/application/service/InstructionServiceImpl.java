@@ -30,8 +30,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -354,25 +356,33 @@ public class InstructionServiceImpl implements InstructionService {
         	statusId = readyToDeliverStatusId;
         	currentStatus = readyToDeliverStatus;
         }
-		try {
-			BigDecimal pt = calculatePTinUpdate(instructionFinishDto);
-			if (pt.compareTo(BigDecimal.ZERO) > 0) {
-				log.info("Positive tolerance available: {} KG", pt);
-
-				Map<String, Object> body = new LinkedHashMap<>();
-				body.put("status", "failure");
-				body.put("code", "PACKETS_WEIGHT_EXCEEDS_COIL");
-				body.put("message", "Total processing weight should not be greater than coil weight");
-				return new ResponseEntity<>(body, headers, HttpStatus.BAD_REQUEST);
-			}
-		} catch (Exception e) {
-			log.error("calculatePTinUpdate failed for instructionFinishDto={}", instructionFinishDto, e);
-			// decide deliberately: rethrow, or return a 500, rather than silently continuing
+		// Validate the request BEFORE any entity is modified: returning a ResponseEntity after
+		// entities were changed would still commit those changes (dirty checking).
+		if (InstructionRequestDtos == null || InstructionRequestDtos.isEmpty()) {
+			return new ResponseEntity<Object>("{\"status\": \"failure\", \"message\":\"No instructions in request\"}", headers, HttpStatus.BAD_REQUEST);
 		}
-		
+		for (InstructionRequestDto ins : InstructionRequestDtos) {
+			if (ins.getInstructionId() == 0 || ins.getActualWeight() == null) {
+				return new ResponseEntity<Object>("{\"status\": \"failure\", \"message\":\"instructionId and actualWeight are required for every packet\"}", headers, HttpStatus.BAD_REQUEST);
+			}
+		}
+
+		// No try/catch here: if the check itself fails, the update must not go ahead without it,
+		// and a swallowed repository exception would mark the transaction rollback-only anyway.
+		BigDecimal pt = calculatePTinUpdate(instructionFinishDto);
+		if (pt.compareTo(BigDecimal.ZERO) > 0) {
+			log.info("Positive tolerance available: {} KG", pt);
+
+			Map<String, Object> body = new LinkedHashMap<>();
+			body.put("status", "failure");
+			body.put("code", "PACKETS_WEIGHT_EXCEEDS_COIL");
+			body.put("message", "Total processing weight should not be greater than coil weight");
+			return new ResponseEntity<>(body, headers, HttpStatus.BAD_REQUEST);
+		}
+
         List<Instruction> instructions = this.findAllByInstructionIdInAndStatus(InstructionRequestDtos.stream()
                 .map(ins -> ins.getInstructionId()).collect(Collectors.toList()), statusId);
-        
+
         Map<Integer, Instruction> instructionsMap = instructions.stream().collect(Collectors.toMap(ins -> ins.getInstructionId(), ins -> ins));
         if(instructionsMap.isEmpty()){
         	LOGGER.error("no instructions found in progress status");
@@ -384,32 +394,43 @@ public class InstructionServiceImpl implements InstructionService {
         Map<Integer, EndUserTagsEntity> endUserTagsEntityMap = endUserTagsService.findAllByTagIdIn(InstructionRequestDtos.stream()
                 .map(ins -> ins.getEndUserTagId()).collect(Collectors.toList())).stream().collect(Collectors.toMap(p -> p.getTagId(), p -> p));
 
+		for (InstructionRequestDto ins : InstructionRequestDtos) {
+			if (ins.getPacketClassificationId() != null && ins.getPacketClassificationId() > 0
+					&& !packetClassificationMap.containsKey(ins.getPacketClassificationId())) {
+				return new ResponseEntity<Object>("{\"status\": \"failure\", \"message\":\"Invalid packet classification id " + ins.getPacketClassificationId() + "\"}", headers, HttpStatus.BAD_REQUEST);
+			}
+		}
+
         for (InstructionRequestDto ins : InstructionRequestDtos) {
             instruction = instructionsMap.get(ins.getInstructionId());
-            partDetailsId=instruction.getPartDetails().getId();
             if (instruction == null) {
                 continue;
+            }
+            if (instruction.getPartDetails() != null) {
+                partDetailsId = instruction.getPartDetails().getId();
             }
             if(instruction.getChildInstructions().stream().anyMatch(ins1 -> ins1.getStatus().equals(inProgressStatus))){
                 throw new RuntimeException("instruction with id "+instruction.getInstructionId()+" has children with in progress status");
             }
+            scrapWeight = scrapWeight + scrapChange(instructionFinishDto.getTaskType(), instruction, ins);
             instruction.setActualLength(ins.getActualLength());
             instruction.setActualWidth(ins.getActualWidth());
             instruction.setActualWeight(ins.getActualWeight());
-          	scrapWeight = scrapWeight + (ins.getPlannedWeight() - ins.getActualWeight());
             instruction.setActualNoOfPieces(ins.getActualNoOfPieces());
+            // status is decided per packet: a WIP packet must not change the status of the packets after it
+            Status packetStatus = currentStatus;
             if(ins.getPacketClassificationId()!=null && ins.getPacketClassificationId() >0 ) {
                 PacketClassification packetClassificationEntity=packetClassificationMap.get(ins.getPacketClassificationId());
                 if("WIP".equals(packetClassificationEntity.getClassificationName()) ||
                 	"WIP (SFCP)".equals(packetClassificationEntity.getClassificationName()) ) {
-                	currentStatus = inProgressStatus;
+                	packetStatus = inProgressStatus;
                 }
-                instruction.setPacketClassification(packetClassificationMap.get(ins.getPacketClassificationId()));
+                instruction.setPacketClassification(packetClassificationEntity);
             } else {
                 instruction.setPacketClassification(null);
             }
             instruction.setEndUserTagsEntity(endUserTagsEntityMap.get(ins.getEndUserTagId()));
-            instruction.setStatus(currentStatus);
+            instruction.setStatus(packetStatus);
             instruction.setUpdatedBy(userId);
             instruction.setFinishedDate(new Date());
             updatedInstructionList.add(instruction);
@@ -420,21 +441,12 @@ public class InstructionServiceImpl implements InstructionService {
         Instruction savedInstruction = updatedInstructionList.get(0);
         InwardEntry inwardEntry = savedInstruction.getInwardId();
         Instruction parentInstruction = savedInstruction.getParentInstruction();
-		if (scrapWeight != 0) {
-			if (inwardEntry.getScrapWeight() != null && inwardEntry.getScrapWeight() != 0) {
-				Float totalScrapWeight = scrapWeight + inwardEntry.getScrapWeight();
-				if (totalScrapWeight > 0) {
-					inwardEntry.setScrapWeight(totalScrapWeight);
-				} else {
-					inwardEntry.setScrapWeight(0.0f);
-				}
-			} else {
-				if (scrapWeight > 0) {
-					inwardEntry.setScrapWeight(scrapWeight);
-				} else {
-					inwardEntry.setScrapWeight(0.0f);
-				}
-			}
+        // coil of this packet: directly, or through the parent instruction for child packets
+        InwardEntry coil = inwardEntry != null ? inwardEntry
+                : (parentInstruction != null ? parentInstruction.getInwardId() : null);
+		if (scrapWeight != 0 && coil != null) {
+			float currentScrap = coil.getScrapWeight() != null ? coil.getScrapWeight() : 0f;
+			coil.setScrapWeight(Math.max(0f, currentScrap + scrapWeight));
 		}
         Integer parentGroupId = savedInstruction.getParentGroupId();
         List<Instruction> parentGroupInstructions;
@@ -483,8 +495,34 @@ public class InstructionServiceImpl implements InstructionService {
 		if (partDetailsId != null && partDetailsId > 0 && instructionFinishDto.getActualYieldLossRatio() != null) {
 			partDetailsRepository.updateActualYLR(partDetailsId, instructionFinishDto.getActualYieldLossRatio());
 		}
-        updateCoilStatus(savedInstruction.getInwardId().getInwardEntryId());
-        return new ResponseEntity<Object>(updatedInstructionList.stream().map(i -> Instruction.valueOf(i)), HttpStatus.OK);
+        if (coil != null) {
+            updateCoilStatus(coil.getInwardEntryId());
+        }
+        // collect inside the transaction (a lazy Stream would be read after it has closed)
+        return new ResponseEntity<Object>(updatedInstructionList.stream().map(i -> Instruction.valueOf(i)).collect(Collectors.toList()), HttpStatus.OK);
+    }
+
+    /**
+     * Change to the coil's scrap weight caused by this packet update.
+     * WIPtoFG : new finish            -> + (planned - newActual)
+     * FGtoFG  : edit of a finish      -> + (oldActual - newActual)   (only the difference, not the whole scrap again)
+     * FGtoWIP : cancel of a finish    -> - (planned - oldActual)     (reverses the scrap the finish added)
+     */
+    private float scrapChange(String taskType, Instruction instruction, InstructionRequestDto ins) {
+        Float planned = instruction.getPlannedWeight() != null ? instruction.getPlannedWeight() : ins.getPlannedWeight();
+        Float oldActual = instruction.getActualWeight();
+        Float newActual = ins.getActualWeight();
+        if (planned == null || newActual == null) {
+            return 0f;
+        }
+        if ("WIPtoFG".equalsIgnoreCase(taskType)) {
+            return planned - newActual;
+        }
+        if ("FGtoWIP".equalsIgnoreCase(taskType)) {
+            return oldActual != null ? -(planned - oldActual) : 0f;
+        }
+        // FGtoFG (edit finish)
+        return oldActual != null ? oldActual - newActual : planned - newActual;
     }
 
     @Override
@@ -1124,216 +1162,350 @@ public class InstructionServiceImpl implements InstructionService {
     @Override
     @Transactional
     public ResponseEntity<Object> addInstruction(List<InstructionSaveRequestDto> instructionSaveRequestDtos, int userId) {
-            LOGGER.info("no of requests " + instructionSaveRequestDtos.size());
-            Map<PartDetails, List<InstructionRequestDto>> instructionPlanAndListMap = new HashMap<>();
-            LOGGER.info("inside save instruction method");
-            PartDetailsRequest PartDetailsRequest;
-            PartDetails slitPartDetails = null;
-            InstructionRequestDto instructionRequestDto = instructionSaveRequestDtos.get(0).getInstructionRequestDTOs().get(0);
-            Integer inwardId = instructionRequestDto.getInwardId();
-            Integer processId = instructionRequestDto.getProcessId();
-            LOGGER.info("saving instructions for process id "+processId);
-            Integer parentInstructionId = instructionRequestDto.getParentInstructionId();
-            Integer groupId = instructionRequestDto.getGroupId();
-            List<Integer> groupIds = null;
-            boolean fromInward = false, fromParentInstruction = false, fromGroup = false;
+        // Validate the whole request before anything is read for update or written
+        String invalid = validateSaveRequest(instructionSaveRequestDtos);
+        if (invalid != null) {
+            LOGGER.error("invalid save request: " + invalid);
+            return failure("INVALID_REQUEST", invalid);
+        }
+        LOGGER.info("no of requests " + instructionSaveRequestDtos.size());
+        Map<PartDetails, List<InstructionRequestDto>> instructionPlanAndListMap = new HashMap<>();
+        LOGGER.info("inside save instruction method");
+        PartDetailsRequest PartDetailsRequest;
+        PartDetails slitPartDetails = null;
+        InstructionRequestDto instructionRequestDto = instructionSaveRequestDtos.get(0).getInstructionRequestDTOs().get(0);
+        Integer inwardId = instructionRequestDto.getInwardId();
+        Integer processId = instructionRequestDto.getProcessId();
 
-            InwardEntry inwardEntry;
-            Instruction parentInstruction = null;
-            String partDetailsId;
-            double incomingWeight = 0f, availableWeight = 0f, existingWeight = 0f, remainingWeight = 0f;
-            double incomingLength = 0f, availableLength = 0f, existingLength = 0f, remainingLength = 0f;
-            
-            try {
-            	HttpHeaders headers = new HttpHeaders();
-        		headers.set("Content-Type", "application/json");
-    			BigDecimal pt = calculatePTinAdd(instructionSaveRequestDtos);
-    			if (pt.compareTo(BigDecimal.ZERO) > 0) {
-    				log.info("Positive tolerance available: {} KG", pt);
-    				Map<String, Object> body = new LinkedHashMap<>();
-    				body.put("status", "failure");
-    				body.put("code", "PACKETS_WEIGHT_EXCEEDS_COIL");
-    				body.put("message", "Total processing weight should not be greater than coil weight");
-    				return new ResponseEntity<>(body, headers, HttpStatus.BAD_REQUEST);
-    			}
-    		} catch (Exception e) {
-    			log.error("calculatePTinUpdate failed for instructionFinishDto={}", e);
-    		}
+        // Lock the coil row for the rest of the transaction: concurrent saves on the same coil
+        // wait here instead of both subtracting from the same fpresent / available length.
+        if (inwardId != null && !inwardEntryRepository.findByIdForUpdate(inwardId).isPresent()) {
+            return failure("INVALID_REQUEST", "inward " + inwardId + " not found");
+        }
+        LOGGER.info("saving instructions for process id " + processId);
+        Integer parentInstructionId = instructionRequestDto.getParentInstructionId();
+        Integer groupId = instructionRequestDto.getGroupId();
+        List<Integer> groupIds = null;
+        boolean fromInward = false, fromParentInstruction = false, fromGroup = false;
 
-            for (InstructionSaveRequestDto instructionSaveRequestDTO : instructionSaveRequestDtos) {
-				if (instructionSaveRequestDTO.getParentInstructionIds() != null && instructionSaveRequestDTO.getParentInstructionIds().getInstructionIds() != null && instructionSaveRequestDTO.getParentInstructionIds().getInstructionIds().size() > 0) {
-					instructionRepository.updateInstructionGroupId(instructionSaveRequestDTO.getParentInstructionIds().getGroupId(), instructionSaveRequestDTO.getParentInstructionIds().getInstructionIds());
-				}
+        InwardEntry inwardEntry;
+        Instruction parentInstruction = null;
+        String partDetailsId;
+        double incomingWeight = 0d, availableWeight = 0d, existingWeight = 0d, remainingWeight = 0d;
+        double incomingLength = 0d, availableLength = 0d, existingLength = 0d, remainingLength = 0d;
+
+        // Positive tolerance check (runs before any DB update, so no rollback needed here).
+        // No try/catch: if the check fails the save must not go ahead without it.
+        BigDecimal pt = calculatePTinAdd(instructionSaveRequestDtos);
+        if (pt.compareTo(BigDecimal.ZERO) > 0) {
+            log.info("Positive tolerance available: {} KG", pt);
+            return failure("PACKETS_WEIGHT_EXCEEDS_COIL", "Total processing weight should not be greater than coil weight");
+        }
+
+        // ---- DB updates start here: every error return below must roll back ----
+        for (InstructionSaveRequestDto instructionSaveRequestDTO : instructionSaveRequestDtos) {
+            if (instructionSaveRequestDTO.getParentInstructionIds() != null
+                    && instructionSaveRequestDTO.getParentInstructionIds().getInstructionIds() != null
+                    && !instructionSaveRequestDTO.getParentInstructionIds().getInstructionIds().isEmpty()) {
+                instructionRepository.updateInstructionGroupId(
+                        instructionSaveRequestDTO.getParentInstructionIds().getGroupId(),
+                        instructionSaveRequestDTO.getParentInstructionIds().getInstructionIds());
             }
+        }
 
-            if (inwardId != null && groupId != null) {
-                LOGGER.info("adding instructions from inward "+ inwardId +", group id " + groupId);
-                inwardEntry = inwardService.getByInwardEntryId(inwardId);
-                groupIds = instructionSaveRequestDtos.stream().flatMap(dto -> dto.getInstructionRequestDTOs().stream())
-                        .map(ins -> ins.getGroupId()).distinct().collect(Collectors.toList());
-                LOGGER.info("no of groups are "+groupIds.size());
-                TotalLengthAndWeight totalLengthAndWeight = sumOfPlannedLengthAndWeightOfInstructionsHavingGroupId(groupIds);
-                availableWeight = totalLengthAndWeight.getTotalWeight();
-                availableLength = inwardEntry.getfLength();
-                Instruction groupInstruction = this.findFirstByGroupIdAndIsDeletedFalse(groupIds.get(0));
-                slitPartDetails = groupInstruction.getPartDetails();
-                partDetailsId = slitPartDetails.getPartDetailsId();
-                LOGGER.info("available length,weight for instructions with group id "+groupIds.stream().map(g -> g+", ").collect(Collectors.joining())+" is "+availableLength+", "+availableWeight);
-                fromGroup = true;
-            } else if (inwardId != null && parentInstructionId != null) {
-                LOGGER.info("adding instructions from parent instruction id " + parentInstructionId);
-                parentInstruction = this.findInstructionById(parentInstructionId);
-                inwardEntry = parentInstruction.getInwardId();
-                existingLength = inwardEntry.getAvailableLength();
-                existingWeight = this.sumOfPlannedWeightOfInstructionHavingParentInstructionId(parentInstructionId);
-                LOGGER.info("existing length,weight is " +existingLength+", " +existingWeight);
-                availableWeight = parentInstruction.getPlannedWeight();
-                availableLength = parentInstruction.getPlannedLength();
-                LOGGER.info("available length,weight is" + availableLength+", "+availableWeight);
-                //partDetailsId = null;
-                partDetailsId = "DOC_" + System.nanoTime(); // added by Kanakadri for parent child instruction
-                fromParentInstruction = true;
-            } else if (inwardId != null) {
-                LOGGER.info("adding instructions from inward id " + inwardId);
-                inwardEntry = inwardService.getByInwardEntryId(inwardId);
-                availableWeight = inwardEntry.getFpresent();
-                availableLength = inwardEntry.getAvailableLength();
-                LOGGER.info("available length,weight of inward "+inwardEntry.getInwardEntryId()+" is "+availableLength+", "+availableWeight);
-                partDetailsId = "DOC_" + System.nanoTime();
-                fromInward = true;
-            } 
-            else {
-                return new ResponseEntity<Object>("Invalid request", HttpStatus.BAD_REQUEST);
+        if (inwardId != null && groupId != null) {
+            LOGGER.info("adding instructions from inward " + inwardId + ", group id " + groupId);
+            inwardEntry = inwardService.getByInwardEntryId(inwardId);
+            groupIds = instructionSaveRequestDtos.stream()
+                    .flatMap(dto -> dto.getInstructionRequestDTOs().stream())
+                    .map(InstructionRequestDto::getGroupId)
+                    .distinct()
+                    .collect(Collectors.toList());
+            LOGGER.info("no of groups are " + groupIds.size());
+            TotalLengthAndWeight totalLengthAndWeight = sumOfPlannedLengthAndWeightOfInstructionsHavingGroupId(groupIds);
+            availableWeight = totalLengthAndWeight != null ? nz(totalLengthAndWeight.getTotalWeight()) : 0d;
+            availableLength = inwardEntry.getfLength();
+            Instruction groupInstruction = this.findFirstByGroupIdAndIsDeletedFalse(groupIds.get(0));
+            slitPartDetails = groupInstruction.getPartDetails();
+            if (slitPartDetails == null) {
+                return rollbackAndRespond(failureBody("INVALID_REQUEST",
+                        "slit packets of group " + groupIds.get(0) + " have no part details"), HttpStatus.BAD_REQUEST);
             }
-            List<Integer> packetClassificationIds = new ArrayList<>();
-            List<Integer> endUserTagIds = new ArrayList<>();
-            for (InstructionSaveRequestDto instructionSaveRequestDto : instructionSaveRequestDtos) {
-                if(processId == 1 || processId == 3) {//for cut
-                    incomingWeight += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedWeight(), Float::sum);
-                    incomingLength += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedLength()*dto.getPlannedNoOfPieces(), Float::sum);
-                    PartDetailsRequest = instructionSaveRequestDto.getPartDetailsRequest();
-                    PartDetails partDetails = partDetailsMapper.toEntityForCut(PartDetailsRequest);
-                    partDetails.setPartDetailsId(partDetailsId);
-                    instructionPlanAndListMap.put(partDetails, instructionSaveRequestDto.getInstructionRequestDTOs());
+            partDetailsId = slitPartDetails.getPartDetailsId();
+            LOGGER.info("available length,weight for instructions with group id "
+                    + groupIds.stream().map(g -> g + ", ").collect(Collectors.joining())
+                    + " is " + availableLength + ", " + availableWeight);
+            fromGroup = true;
+        } else if (inwardId != null && parentInstructionId != null) {
+            LOGGER.info("adding instructions from parent instruction id " + parentInstructionId);
+            parentInstruction = this.findInstructionById(parentInstructionId);
+            inwardEntry = parentInstruction.getInwardId();
+            // length already planned under this parent (was the coil's remaining length, which has
+            // nothing to do with the parent packet and refused valid splits)
+            existingLength = nz(this.sumOfPlannedLengthOfInstructionHavingParentInstructionId(parentInstructionId));
+            existingWeight = nz(this.sumOfPlannedWeightOfInstructionHavingParentInstructionId(parentInstructionId));
+            LOGGER.info("existing length,weight is " + existingLength + ", " + existingWeight);
+            availableWeight = nz(parentInstruction.getPlannedWeight());
+            availableLength = nz(parentInstruction.getPlannedLength());
+            LOGGER.info("available length,weight is " + availableLength + ", " + availableWeight);
+            partDetailsId = "DOC_" + System.nanoTime(); // added by Kanakadri for parent child instruction
+            fromParentInstruction = true;
+        } else if (inwardId != null) {
+            LOGGER.info("adding instructions from inward id " + inwardId);
+            inwardEntry = inwardService.getByInwardEntryId(inwardId);
+            availableWeight = nz(inwardEntry.getFpresent());
+            availableLength = nz(inwardEntry.getAvailableLength());
+            LOGGER.info("available length,weight of inward " + inwardEntry.getInwardEntryId() + " is " + availableLength + ", " + availableWeight);
+            partDetailsId = "DOC_" + System.nanoTime();
+            fromInward = true;
+        } else {
+            return rollbackAndRespond(failureBody("INVALID_REQUEST", "Invalid request"), HttpStatus.BAD_REQUEST);
+        }
 
-                }else {
-                    incomingWeight += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedWeight(), Float::sum);
-                    incomingLength += instructionSaveRequestDto.getPartDetailsRequest().getLength();
-                    PartDetailsRequest = instructionSaveRequestDto.getPartDetailsRequest();
-                    PartDetails partDetails = partDetailsMapper.toEntityForSlit(PartDetailsRequest);
-                    partDetails.setPartDetailsId(partDetailsId);
-                    instructionPlanAndListMap.put(partDetails, instructionSaveRequestDto.getInstructionRequestDTOs());
+        List<Integer> packetClassificationIds = new ArrayList<>();
+        List<Integer> endUserTagIds = new ArrayList<>();
+        for (InstructionSaveRequestDto instructionSaveRequestDto : instructionSaveRequestDtos) {
+            List<InstructionRequestDto> dtos = instructionSaveRequestDto.getInstructionRequestDTOs();
+            incomingWeight += dtos.stream()
+                    .mapToDouble(dto -> dto.getPlannedWeight())
+                    .sum();
+            PartDetailsRequest = instructionSaveRequestDto.getPartDetailsRequest();
+            PartDetails partDetails;
+            if (processId == 1 || processId == 3) { // for cut
+                incomingLength += dtos.stream()
+                        .mapToDouble(dto -> (double) dto.getPlannedLength() * dto.getPlannedNoOfPieces())
+                        .sum();
+                partDetails = partDetailsMapper.toEntityForCut(PartDetailsRequest);
+            } else {
+                incomingLength += PartDetailsRequest.getLength();
+                partDetails = partDetailsMapper.toEntityForSlit(PartDetailsRequest);
+            }
+            partDetails.setPartDetailsId(partDetailsId);
+            instructionPlanAndListMap.put(partDetails, dtos);
+
+            dtos.forEach(in -> packetClassificationIds.add(in.getPacketClassificationId()));
+            dtos.forEach(in -> endUserTagIds.add(in.getEndUserTagId()));
+        }
+
+        Float scrapWeight = 0.0f;
+        if (inwardEntry.getScrapWeight() != null) {
+            scrapWeight = inwardEntry.getScrapWeight();
+        }
+        String isScrapWeightUsed = "N";
+        for (InstructionSaveRequestDto instructionSaveRequestDto : instructionSaveRequestDtos) {
+            for (InstructionRequestDto instructionRequestChildDto : instructionSaveRequestDto.getInstructionRequestDTOs()) {
+                if (instructionRequestChildDto.getIsScrapWeightUsed() != null && instructionRequestChildDto.getIsScrapWeightUsed()) {
+                    Float plannedWeight = 0.0f;
+                    if (instructionRequestChildDto.getPlannedWeight() != null && instructionRequestChildDto.getPlannedWeight() > 0) {
+                        plannedWeight = instructionRequestChildDto.getPlannedWeight();
+                    } else if (instructionRequestChildDto.getActualWeight() != null && instructionRequestChildDto.getActualWeight() > 0) {
+                        plannedWeight = instructionRequestChildDto.getActualWeight();
+                    }
+                    scrapWeight = scrapWeight - plannedWeight;
+                    availableWeight = availableWeight + plannedWeight;
+                    isScrapWeightUsed = "Y";
                 }
-                instructionSaveRequestDto.getInstructionRequestDTOs().forEach(in -> packetClassificationIds.add(in.getPacketClassificationId()));
-                instructionSaveRequestDto.getInstructionRequestDTOs().forEach(in -> endUserTagIds.add(in.getEndUserTagId()));
             }
+        }
+        // cannot use more scrap than the coil has (it would add weight that does not exist)
+        if ("Y".equals(isScrapWeightUsed) && scrapWeight < -0.001f) {
+            LOGGER.error("scrap weight used exceeds coil scrap weight by " + (-scrapWeight));
+            Map<String, Object> body = failureBody("SCRAP_WEIGHT_EXCEEDED", "Scrap weight used is more than the scrap weight available on the coil");
+            body.put("scrapAvailable", inwardEntry.getScrapWeight() != null ? inwardEntry.getScrapWeight() : 0f);
+            body.put("scrapShort", -scrapWeight);
+            return rollbackAndRespond(body, HttpStatus.BAD_REQUEST);
+        }
 
-            Float scrapWeight = 0.0f;
-            if(inwardEntry.getScrapWeight()!=null ) {
-            	scrapWeight = inwardEntry.getScrapWeight();
-            }
-            String isScrapWeightUsed ="N";
-			for (InstructionSaveRequestDto instructionSaveRequestDto : instructionSaveRequestDtos) {
-				for (InstructionRequestDto instructionRequestChildDto : instructionSaveRequestDto.getInstructionRequestDTOs()) {
-					if (instructionRequestChildDto.getIsScrapWeightUsed()!=null && instructionRequestChildDto.getIsScrapWeightUsed()) {
-			            Float plannedWeight = 0.0f;
-						if(instructionRequestChildDto.getPlannedWeight() != null && instructionRequestChildDto.getPlannedWeight() >0  ) {
-							plannedWeight = instructionRequestChildDto.getPlannedWeight();
-						} else if(instructionRequestChildDto.getActualWeight() != null && instructionRequestChildDto.getActualWeight() > 0 ) {
-							plannedWeight = instructionRequestChildDto.getActualWeight();
-						}
-
-						scrapWeight = scrapWeight - plannedWeight;
-		                availableWeight = availableWeight+plannedWeight;
-						isScrapWeightUsed ="Y";
-					}
-				}
-			}
-           
-            LOGGER.info("incoming length,weight "+incomingLength+","+incomingWeight);
+        LOGGER.info("incomingLength -- " + incomingLength + ", incomingWeight ==  " + incomingWeight + ", existingWeight ==  " + existingWeight);
+        if (fromGroup) {
+            // Cut total must match slit total within 1 kg: compare exact values, no floor
+            remainingWeight = availableWeight - existingWeight - incomingWeight;
+        } else {
             remainingWeight = availableWeight - existingWeight - Math.floor(incomingWeight);
-            remainingLength = availableLength - existingLength - incomingLength;
+        }
+        remainingLength = availableLength - existingLength - incomingLength;
+        LOGGER.info("remainingLength ==== " + remainingLength + ", remainingWeight === " + remainingWeight);
 
-            LOGGER.info("remaining length,weight is "+remainingLength+", "+remainingWeight);
-            if (fromGroup && Math.abs(remainingWeight) > 1f) {
-                LOGGER.error("remaining weight exceeds available weight");
-                return new ResponseEntity<Object>("Cut instructions total weight must be equal to slit instructions with group ids " + groupIds.stream().map(g -> g + ", ").collect(Collectors.joining()), HttpStatus.BAD_REQUEST);
-            }else if(!fromGroup && remainingWeight < 0f){
-                LOGGER.error("remaining weight exceeds available weight");
-                return new ResponseEntity<Object>("no available weight left for processing", HttpStatus.BAD_REQUEST);
-            }
-            if(!fromGroup && remainingLength < 0f){
-                LOGGER.error("remaining length exceeds available length "+ remainingLength);
-                return new ResponseEntity<Object>("inward " + inwardId + " has no available length for processing.", HttpStatus.BAD_REQUEST);
-            }
-            if (fromInward) {
-                LOGGER.info("setting fPresent for inward " + inwardId + " to " + remainingWeight);
-                inwardEntry.setFpresent((float) remainingWeight);
-//                if (remainingWeight <= 1f){
-//                    LOGGER.info("setting available length to 0");
-//                    remainingLength = 0f;
-//            }
-                LOGGER.info("setting available length for inward " + inwardId + " to " + remainingLength);
-                inwardEntry.setAvailableLength((float)remainingLength);
-            }
-            Process process = processService.getById(processId);
-            Status inProgressStatus = statusService.getStatusById(inProgressStatusId);
-            inwardEntry.setStatus(inProgressStatus);
-            Map<Integer,PacketClassification> savedPacketClassifications = packetClassificationService
-                    .findAllByPacketClassificationIdIn(packetClassificationIds)
-                    .stream().collect(Collectors.toMap(pc -> pc.getClassificationId(),pc -> pc));
-                
-            Map<Integer, EndUserTagsEntity> savedEndUserTagsEntities = endUserTagsService
-                    .findAllByTagIdIn( endUserTagIds)
-                    .stream().collect(Collectors.toMap(pc -> pc.getTagId(),pc -> pc));
-                
-            for (PartDetails pd : instructionPlanAndListMap.keySet()) {
-                List<InstructionRequestDto> list = instructionPlanAndListMap.get(pd);
-                for (InstructionRequestDto requestDto : list) {
-                    Instruction instruction = instructionMapper.toEntity(requestDto);
-                    if(requestDto.getPacketClassificationId()!=null && requestDto.getPacketClassificationId() >0 ) {
-                        instruction.setPacketClassification(savedPacketClassifications.get(requestDto.getPacketClassificationId()));
-                    } else {
-                        instruction.setPacketClassification(null);
-                    }
-                    instruction.setEndUserTagsEntity(savedEndUserTagsEntities.get(requestDto.getEndUserTagId()));
-                    instruction.setProcess(process);
-                    instruction.setStatus(inProgressStatus);
-                    instruction.setCreatedBy(userId);
-                    instruction.setUpdatedBy(userId);
-                    if (fromParentInstruction) {
-                    	//instruction.setInwardId(inwardEntry);
-                        parentInstruction.addChildInstruction(instruction);
-                    } else if (fromInward) {
-                        inwardEntry.addInstruction(instruction);
-                    } else {
-                        inwardEntry.addInstruction(instruction);
-                        instruction.setParentGroupId(requestDto.getGroupId());
-                    }
-                    if(pd != null) {
-                        pd.addInstruction(instruction);
-                    }
+        if (fromGroup && Math.abs(remainingWeight) >= 1d) {
+            LOGGER.error("cut weight " + incomingWeight + " does not match slit weight " + availableWeight);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("status", "failure");
+            body.put("code", "CUT_WEIGHT_MISMATCH_SLIT");
+            body.put("message", "Cut instructions total weight must be equal to slit instructions total weight");
+            body.put("groupIds", groupIds);
+            body.put("slitWeight", BigDecimal.valueOf(availableWeight).setScale(2, RoundingMode.HALF_UP));
+            body.put("cutWeight", BigDecimal.valueOf(incomingWeight).setScale(2, RoundingMode.HALF_UP));
+            body.put("difference", BigDecimal.valueOf(remainingWeight).setScale(2, RoundingMode.HALF_UP));
+            return rollbackAndRespond(body, HttpStatus.BAD_REQUEST);
+        } else if (!fromGroup && remainingWeight < 0d) {
+            LOGGER.error("remaining weight exceeds available weight");
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("status", "failure");
+            body.put("code", "CUT_WEIGHT_MISMATCH_SLIT");
+            body.put("message", "no available weight left for processing");
+            body.put("groupIds", groupIds);
+            body.put("slitWeight", BigDecimal.valueOf(availableWeight).setScale(2, RoundingMode.HALF_UP));
+            body.put("cutWeight", BigDecimal.valueOf(incomingWeight).setScale(2, RoundingMode.HALF_UP));
+            body.put("difference", BigDecimal.valueOf(remainingWeight).setScale(2, RoundingMode.HALF_UP));
+            return rollbackAndRespond(body, HttpStatus.BAD_REQUEST);
+        }
+        if (!fromGroup && remainingLength < 0d) {
+            LOGGER.error("remaining length exceeds available length " + remainingLength);
+            Map<String, Object> body = new LinkedHashMap<>();
+            body.put("status", "failure");
+            body.put("code", "CUT_WEIGHT_MISMATCH_SLIT");
+            body.put("message", "inward " + inwardId + " has no available length for processing.");
+            body.put("groupIds", groupIds);
+            body.put("slitWeight", BigDecimal.valueOf(availableWeight).setScale(2, RoundingMode.HALF_UP));
+            body.put("cutWeight", BigDecimal.valueOf(incomingWeight).setScale(2, RoundingMode.HALF_UP));
+            body.put("difference", BigDecimal.valueOf(remainingWeight).setScale(2, RoundingMode.HALF_UP));
+            return rollbackAndRespond(body, HttpStatus.BAD_REQUEST);
+        }
+
+        if (fromInward) {
+            LOGGER.info("setting fPresent for inward " + inwardId + " to " + remainingWeight);
+            inwardEntry.setFpresent((float) remainingWeight);
+            LOGGER.info("setting available length for inward " + inwardId + " to " + remainingLength);
+            inwardEntry.setAvailableLength((float) remainingLength);
+        }
+
+        Process process = processService.getById(processId);
+        Status inProgressStatus = statusService.getStatusById(inProgressStatusId);
+        inwardEntry.setStatus(inProgressStatus);
+
+        Map<Integer, PacketClassification> savedPacketClassifications = packetClassificationService
+                .findAllByPacketClassificationIdIn(packetClassificationIds)
+                .stream().collect(Collectors.toMap(PacketClassification::getClassificationId, pc -> pc));
+
+        Map<Integer, EndUserTagsEntity> savedEndUserTagsEntities = endUserTagsService
+                .findAllByTagIdIn(endUserTagIds)
+                .stream().collect(Collectors.toMap(EndUserTagsEntity::getTagId, pc -> pc));
+
+        for (Map.Entry<PartDetails, List<InstructionRequestDto>> entry : instructionPlanAndListMap.entrySet()) {
+            PartDetails pd = entry.getKey();
+            for (InstructionRequestDto requestDto : entry.getValue()) {
+                Instruction instruction = instructionMapper.toEntity(requestDto);
+                if (requestDto.getPacketClassificationId() != null && requestDto.getPacketClassificationId() > 0) {
+                    instruction.setPacketClassification(savedPacketClassifications.get(requestDto.getPacketClassificationId()));
+                } else {
+                    instruction.setPacketClassification(null);
+                }
+                instruction.setEndUserTagsEntity(savedEndUserTagsEntities.get(requestDto.getEndUserTagId()));
+                instruction.setProcess(process);
+                instruction.setStatus(inProgressStatus);
+                instruction.setCreatedBy(userId);
+                instruction.setUpdatedBy(userId);
+                if (fromParentInstruction) {
+                    parentInstruction.addChildInstruction(instruction);
+                } else if (fromInward) {
+                    inwardEntry.addInstruction(instruction);
+                } else {
+                    inwardEntry.addInstruction(instruction);
+                    instruction.setParentGroupId(requestDto.getGroupId());
+                }
+                if (pd != null) {
+                    pd.addInstruction(instruction);
                 }
             }
-            LOGGER.info("saving " + instructionPlanAndListMap.keySet().size() + " part details objects");
-            List<PartDetails> partDetailsList = partDetailsService.saveAll(instructionPlanAndListMap.keySet());
-            List<PartDetailsResponse> partDetailsResponseList = partDetailsMapper.toResponseDto(partDetailsList);
+        }
 
-            if (fromParentInstruction) {
-            	parentInstruction.setUpdatedBy(userId);
-                instructionRepository.save(parentInstruction);
-            } else if (fromInward) {
-            	if("Y".equals(isScrapWeightUsed)) {
-            		if (scrapWeight > 0) {
-        				inwardEntry.setScrapWeight(scrapWeight);
-    				} else {
-    					inwardEntry.setScrapWeight(0.0f);
-    				}
-    			}
-            	inwardEntry.setUpdatedBy(userId);
+        LOGGER.info("saving " + instructionPlanAndListMap.size() + " part details objects");
+        List<PartDetails> partDetailsList = partDetailsService.saveAll(instructionPlanAndListMap.keySet());
+        List<PartDetailsResponse> partDetailsResponseList = partDetailsMapper.toResponseDto(partDetailsList);
+
+        // scrap used is taken off the coil in every path (before, only the from-inward path did it,
+        // so scrap used for parent-instruction or slit-to-cut plans could be used again)
+        if ("Y".equals(isScrapWeightUsed)) {
+            inwardEntry.setScrapWeight(scrapWeight > 0 ? scrapWeight : 0.0f);
+        }
+        if (fromParentInstruction) {
+            parentInstruction.setUpdatedBy(userId);
+            instructionRepository.save(parentInstruction);
+            if ("Y".equals(isScrapWeightUsed)) {
                 inwardService.saveEntry(inwardEntry);
             }
-            return new ResponseEntity<Object>(partDetailsResponseList, HttpStatus.CREATED);
+        } else if (fromInward) {
+            inwardEntry.setUpdatedBy(userId);
+            inwardService.saveEntry(inwardEntry);
+        } else if ("Y".equals(isScrapWeightUsed)) {
+            inwardService.saveEntry(inwardEntry);
+        }
+        return new ResponseEntity<Object>(partDetailsResponseList, HttpStatus.CREATED);
+    }
+
+    /** Marks the current transaction rollback-only so earlier updates are undone, then returns the error response. */
+    private ResponseEntity<Object> rollbackAndRespond(Object body, HttpStatus status) {
+        TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+        return new ResponseEntity<>(body, status);
+    }
+
+    /** 400 response for errors found before anything was written (nothing to roll back). */
+    private static ResponseEntity<Object> failure(String code, String message) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set("Content-Type", "application/json");
+        return new ResponseEntity<>(failureBody(code, message), headers, HttpStatus.BAD_REQUEST);
+    }
+
+    private static Map<String, Object> failureBody(String code, String message) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", "failure");
+        body.put("code", code);
+        body.put("message", message);
+        return body;
+    }
+
+    private static double nz(Float v) {
+        return v != null ? v : 0d;
+    }
+
+    private static double nz(Double v) {
+        return v != null ? v : 0d;
+    }
+
+    /**
+     * Checks everything addInstruction would otherwise crash on (500) and returns a message,
+     * or null when the request is usable.
+     */
+    static String validateSaveRequest(List<InstructionSaveRequestDto> parts) {
+        if (parts == null || parts.isEmpty()) {
+            return "No instructions in request";
+        }
+        for (InstructionSaveRequestDto part : parts) {
+            if (part == null || part.getInstructionRequestDTOs() == null || part.getInstructionRequestDTOs().isEmpty()) {
+                return "Every part must have at least one packet";
+            }
+            if (part.getPartDetailsRequest() == null) {
+                return "Part details are required for every part";
+            }
+            if (part.getParentInstructionIds() != null && part.getParentInstructionIds().getInstructionIds() != null
+                    && !part.getParentInstructionIds().getInstructionIds().isEmpty()
+                    && part.getParentInstructionIds().getGroupId() == null) {
+                return "groupId is required when parent instruction ids are given";
+            }
+        }
+        InstructionRequestDto first = parts.get(0).getInstructionRequestDTOs().get(0);
+        if (first == null || first.getInwardId() == null) {
+            return "inwardId is required";
+        }
+        Integer processId = first.getProcessId();
+        if (processId == null) {
+            return "processId is required";
+        }
+        boolean cut = processId == 1 || processId == 3;
+        for (InstructionSaveRequestDto part : parts) {
+            if (!cut && part.getPartDetailsRequest().getLength() == null) {
+                return "Part length is required for slitting";
+            }
+            for (InstructionRequestDto dto : part.getInstructionRequestDTOs()) {
+                if (dto == null || dto.getPlannedWeight() == null) {
+                    return "plannedWeight is required for every packet";
+                }
+                if (cut && (dto.getPlannedLength() == null || dto.getPlannedNoOfPieces() == null)) {
+                    return "plannedLength and plannedNoOfPieces are required for every cut packet";
+                }
+            }
+        }
+        return null;
     }
     
 	public BigDecimal calculatePTinAdd(List<InstructionSaveRequestDto> mainRequest) {
@@ -1344,6 +1516,7 @@ public class InstructionServiceImpl implements InstructionService {
 		Integer inwardEntryId = null;
 		BigDecimal totalPacketWeight = BigDecimal.ZERO;
 		Set<Integer> parentPacketIds = new HashSet<>(); // packets being cut in this request
+		Set<Integer> slitGroupIds = new HashSet<>();
 
 		// 1. New packets (all parts) + collect parent packet ids
 		for (InstructionSaveRequestDto maindto : mainRequest) {
@@ -1357,6 +1530,16 @@ public class InstructionServiceImpl implements InstructionService {
 			for (InstructionRequestDto dto : maindto.getInstructionRequestDTOs()) {
 				if (inwardEntryId == null) {
 					inwardEntryId = dto.getInwardId();
+				}
+				// child packets replace their parent packet: do not count the parent as well
+				if (dto.getParentInstructionId() != null) {
+					parentPacketIds.add(dto.getParentInstructionId());
+				}
+				// cut packets replace the slit packets of their group: do not count those as well
+				if (dto.getGroupId() != null && slitGroupIds.add(dto.getGroupId())) {
+					for (Instruction slit : instructionRepository.findByGroupId(dto.getGroupId())) {
+						parentPacketIds.add(slit.getInstructionId());
+					}
 				}
 				BigDecimal plannedWeight = toBigDecimal(dto.getPlannedWeight());
 				if (plannedWeight != null) {
@@ -1427,8 +1610,13 @@ public class InstructionServiceImpl implements InstructionService {
 		for (InstructionRequestDto dto : instructionRequestDtos) {
 			Instruction instruction = findInstructionById(dto.getInstructionId());
 			if (instruction != null) {
-				inwardEntryId = instruction.getInwardId().getInwardEntryId();
-				break;
+				// child packets have no direct coil: take it from the parent instruction
+				InwardEntry coil = instruction.getInwardId() != null ? instruction.getInwardId()
+						: (instruction.getParentInstruction() != null ? instruction.getParentInstruction().getInwardId() : null);
+				if (coil != null) {
+					inwardEntryId = coil.getInwardEntryId();
+					break;
+				}
 			}
 		}
 		if (inwardEntryId == null) {
@@ -1495,20 +1683,24 @@ public class InstructionServiceImpl implements InstructionService {
 	}
 
 	private void updateCoilStatus(int inwardEntryId) {
-		try {
-			Integer status = 1;
+		// No try/catch: a failure here must roll back the whole update, not leave the coil
+		// status out of step (a swallowed repository exception would also mark the
+		// transaction rollback-only and fail the commit with UnexpectedRollbackException).
+		int status = 1;
 
-			List<Object[]> results = inwardEntryRepository.getCoilStatus(inwardEntryId);
+		// getCoilStatus selects ONE column (min(stts)), so each row is a scalar, not an Object[].
+		// Read it through List<?> so no cast to Object[] is inserted.
+		List<?> results = inwardEntryRepository.getCoilStatus(inwardEntryId);
 
-			if (results != null && results.size() > 0) {
-				Object[] result = results.get(0);
-				status = result[0] != null ? (Integer) result[0] : 1;
+		if (results != null && !results.isEmpty()) {
+			Object row = results.get(0);
+			Object value = (row instanceof Object[]) ? (((Object[]) row).length > 0 ? ((Object[]) row)[0] : null) : row;
+			if (value instanceof Number) {
+				status = ((Number) value).intValue();
 			}
-			if (status > 1) {
-				inwardEntryRepository.updateInwardStatus(inwardEntryId, status);
-			}
-		} catch (Exception e) {
-			LOGGER.info(e.getMessage());
+		}
+		if (status > 1) {
+			inwardEntryRepository.updateInwardStatus(inwardEntryId, status);
 		}
 	}
 
