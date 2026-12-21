@@ -39,6 +39,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Single export service for all 7 WMS reports. The report is picked by request.reportType,
@@ -59,6 +61,11 @@ public class JSWReportService {
 	private static final DateTimeFormatter FILE_TS = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 	private static final int MAX_DATA_ROWS = 1_048_575;   // Excel row limit minus header
 	private static final int MAX_CELL_TEXT = 32_767;      // Excel cell text limit
+
+	/** Max exports running at once, so long exports can't take every connection in the pool. */
+	private static final int MAX_CONCURRENT_EXPORTS = 2;
+	private static final long EXPORT_WAIT_SECONDS = 20;
+	private static final Semaphore EXPORT_SLOTS = new Semaphore(MAX_CONCURRENT_EXPORTS, true);
 
 	/** Result handed back to the controller. */
 	public static final class ExportFile {
@@ -102,8 +109,24 @@ public class JSWReportService {
 
 		sql.append(" ORDER BY ").append(type.getOrderBy());
 
-		byte[] bytes = buildWorkbook(type, sql.toString(), params);
-		return new ExportFile(buildFileName(type), bytes);
+		// Each export holds a pooled connection while the workbook is built, so cap how many run at once.
+		boolean acquired;
+		try {
+			acquired = EXPORT_SLOTS.tryAcquire(EXPORT_WAIT_SECONDS, TimeUnit.SECONDS);
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Export interrupted, please retry");
+		}
+		if (!acquired) {
+			throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+					"Too many reports are being exported right now. Please try again in a minute.");
+		}
+		try {
+			byte[] bytes = buildWorkbook(type, sql.toString(), params);
+			return new ExportFile(buildFileName(type), bytes);
+		} finally {
+			EXPORT_SLOTS.release();
+		}
 	}
 
 	public static String buildFileName(ReportType type) {
