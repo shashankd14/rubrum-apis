@@ -266,19 +266,20 @@ public class InwardEntryController {
 
 			inwardEntry.setMaterial(this.matDescService.getMatById(inwarddto.getMaterialId()));
 			inwardEntry.setMaterialGrade(matGradeService.getById(inwarddto.getMaterialGradeId()));
-
-			inwardEntry.setfWidth(inwarddto.getWidth());
-			//inwardEntry.setfThickness(inwarddto.getThickness());
-			inwardEntry.setfLength(inwarddto.getLength());
-			//inwardEntry.setfQuantity(inwarddto.getPresentWeight());
-			//inwardEntry.setGrossWeight(inwarddto.getGrossWeight());
-			//inwardEntry.setStatus(this.statusService.getStatusById(inwarddto.getStatusId()));
+			
+			if(inwarddto.getStatusId() == 1) {
+				inwardEntry.setfWidth(inwarddto.getWidth());
+				inwardEntry.setfQuantity(inwarddto.getPresentWeight());
+				inwardEntry.setGrossWeight(inwarddto.getGrossWeight());
+				inwardEntry.setfThickness(inwarddto.getThickness());
+				inwardEntry.setFpresent(inwarddto.getPresentWeight());
+				inwardEntry.setfLength(inwarddto.getLength());
+			}
 			
 			inwardEntry.setvProcess(inwarddto.getProcess());
 			if (inwarddto.getTdcNo() != null && inwarddto.getTdcNo().length() > 0) {
 				inwardEntry.setTdcNo(inwarddto.getTdcNo());
 			}
-			//inwardEntry.setFpresent(inwarddto.getPresentWeight());
 			inwardEntry.setBilledweight(0);
 			inwardEntry.setParentCoilNumber(null);
 			inwardEntry.setvParentBundleNumber(0);
@@ -286,7 +287,6 @@ public class InwardEntryController {
 			inwardEntry.setUpdatedBy(userId);
 
 			if (inwarddto.getTestCertificateFile() != null) {
-
 				String fileUrl = awsS3Service.uploadFile(inwarddto.getTestCertificateFile());
 				inwardEntry.setTestCertificateFileUrl(fileUrl);
 			}

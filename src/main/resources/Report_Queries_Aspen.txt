@@ -180,8 +180,8 @@
 					    LEFT JOIN used u ON u.inwardentryid = p.inwardentryid
 					    WHERE p.vstatus != 4
 					      AND p.coilnumber <> ''
-					      AND (   u.inwardentryid IS NOT NULL                              -- coil has packets: always show balance
-					           OR ROUND(COALESCE(p.in_stock_weight, 0) / 1000, 3) <> 0 )   -- no packets: only if stock is left
+					      -- hide the RM / balance row when the balance is zero (zero rows do not change the sum)
+					      AND (CAST(ROUND(COALESCE(p.in_stock_weight, 0) / 1000, 3) AS DECIMAL(18,3)) - COALESCE(u.used_t, 0)) <> 0
 					),
 
 					allrows AS (

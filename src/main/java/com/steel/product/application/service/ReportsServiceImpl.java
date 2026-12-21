@@ -959,16 +959,16 @@ public class ReportsServiceImpl implements ReportsService {
 			WorkbookStyles styles = new WorkbookStyles(wb);
 			List<StockDetailsReportViewEntity> list = stockDetailsReportViewRepository.findByPartyId(partyId);
 			addSheet(wb, "StockDetails_Report",
-					new Object[] { "Current Date", "Inward Date", "Coil Age (Days)", "Finishing Date", "FG Age (Days)",
+					new Object[] { "Current Date", "CoilNumber", "EPA Input Batch", "Inward Date", "Coil Age (Days)", "Finishing Date", "FG Age (Days)",
 							"EPA Name", "EPA location", "No'of Pieces", "Status", "Customer Name",
-							"Material Desc", "Mother Coil No", "EPA Input Batch", "Child Packet Id", "MaterialGrade",
+							"Material Desc", "Mother Coil No","Child Packet Id", "MaterialGrade",
 							"TDC No", "Thickness", "Actual Width", "Actual Length", "Quality Remarks (For Deviation)",
 							"Net Wt (Mt)" },
 					list, kk -> {
-						return new Object[] { kk.getCurrentdate(), kk.getCoilinwarddate(), kk.getCoilage(),
+						return new Object[] { kk.getCurrentdate(), kk.getCoilnumber(), kk.getEpainputbatch(), kk.getCoilinwarddate(), kk.getCoilage(),
 								kk.getFinishingdate(), kk.getFgage(), kk.getEpaname(), kk.getEpalocation(),
 								kk.getNoofpieces(), kk.getClassificationTag(), kk.getEndusertagname(),
-								kk.getMaterialdesc(), kk.getParentbatch(), kk.getEpainputbatch(), kk.getPacketId(),
+								kk.getMaterialdesc(), kk.getParentbatch(), kk.getPacketId(),
 								kk.getMaterialgrade(), kk.getTdcNo(), kk.getFthickness(), kk.getActualwidth(),
 								kk.getActuallength(), kk.getQuality(), kk.getNetweight() };
 					}, styles);

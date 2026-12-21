@@ -302,9 +302,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_material_grades grade on grade.gradeid = parent.materialgradeid"
 			+ " left join product_status inwstts on inwstts.statusid = parent.vstatus"
 			+ " left join product_instruction child on child.inwardid = parent.inwardentryid and ifnull(child.isdeleted, 0) = 0"
-			// skip slit & cut parent group packets (siltcutcnt > 0): packets whose groupid is the parentgroupid of other live packets
-			+ " and not exists (select 1 from product_instruction inss where inss.inwardid = parent.inwardentryid"
-			+ " and inss.status != 4 and inss.parentgroupid = child.groupid)"
+			+ " and not exists (select 1 from product_instruction inss where inss.inwardid = parent.inwardentryid and inss.parentgroupid = child.groupid)"
 			+ " left join product_status pktstts on pktstts.statusid = child.status"
 			+ " left join product_process proc on proc.processid = child.processid"
 			+ " left join product_packet_classification cls on cls.classification_id = child.packet_classification_id"
@@ -312,7 +310,6 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " where parent.inwardentryid in (:inwardIdList)"
 			+ " order by field(parent.inwardentryid, :inwardIdList), child.instructionid", nativeQuery = true)
 	List<Object[]> partyWiseListDetails(@Param("inwardIdList") List<Integer> inwardIdList);
-
 
 	@Modifying
 	@Transactional
