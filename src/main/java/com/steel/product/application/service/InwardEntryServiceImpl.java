@@ -284,6 +284,7 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 			m.put("flength", "flength");
 			m.put("inwardentryid", "inwardentryid");
 			m.put("createdon", "createdon");
+			m.put("createdOn", "createdon");
 			m.put("created_on", "createdon");
 		}
 		LOCATIONWISE_SORT_COLUMNS.put("material.description", "matdesc");
@@ -308,7 +309,7 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 		INWARDLIST_SORT_COLUMNS.put("endusertagsentity.tagname", "endusername");
 		INWARDLIST_SORT_COLUMNS.put("inwardentryid", "inwardentryid");
 		INWARDLIST_SORT_COLUMNS.put("createdon", "createdon");
-		INWARDLIST_SORT_COLUMNS.put("created_on", "createdon");
+		INWARDLIST_SORT_COLUMNS.put("createdOn", "createdon");
 	}
 
 	/** Pageable with a whitelisted sort column (ASC/DESC or ascend/descend); default / tie-breaker: latest inward first. */
