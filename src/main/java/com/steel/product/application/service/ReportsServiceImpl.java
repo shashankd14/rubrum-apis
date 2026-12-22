@@ -656,26 +656,35 @@ public class ReportsServiceImpl implements ReportsService {
                     .appendPattern("dd-MMM-yyyy").toFormatter(java.util.Locale.ENGLISH));
 
             // Fetch the month, then keep only coils received on the report date
+            // Coils created by a Stock Transfer (delivery id > 0) go to their own sheet
             List<InwardReportViewEntity> list = new ArrayList<>();
+            List<InwardReportViewEntity> stockTransferList = new ArrayList<>();
             for (InwardReportViewEntity kk : inwardReportViewRepository.findByPartyIdAndMnthAndYer(
                     partyId, reportDate.getMonthValue(), reportDate.getYear())) {
               //  if (reportDate.equals(parseReceivedDate(kk.getReceivedDate()))) {
-                    list.add(kk);
+                    if (kk.getDeliveryId() != null && kk.getDeliveryId() > 0) {
+                        stockTransferList.add(kk);
+                    } else {
+                        list.add(kk);
+                    }
                // }
             }
 
-            addSheet(wb, "Inward_Report",
-                new Object[]{"CustomerName","CoilNumber","CustomerBatchId","MotherCoilNo","ReceivedDate",
-                	"MaterialDesc", "MaterialGrade","TDC No","Thickness","Width","Length","NetWeight",
-                    "customerinvoiceno","customerinvoicedate","InwardStatus"},
-                list,
-                kk -> new Object[]{
+            Object[] headers = {"CustomerName","CoilNumber","CustomerBatchId","MotherCoilNo","ReceivedDate",
+                    "MaterialDesc", "MaterialGrade","TDC No","Thickness","Width","Length","NetWeight",
+                    "customerinvoiceno","customerinvoicedate","InwardStatus"};
+            Function<InwardReportViewEntity, Object[]> rowMapper = kk -> new Object[]{
                     kk.getCustomerName(), kk.getCoilnumber(), kk.getCustomerbatchid(),kk.getMothercoilno(),
                     kk.getReceivedDate(), kk.getMaterialdesc(), kk.getMaterialGrade(), kk.getTdcNo(),
                     kk.getFthickness(), kk.getFwidth(), kk.getFlength(), kk.getNetWeight(),
-                    kk.getCustomerinvoiceno(), kk.getCustomerinvoicedate(), kk.getInwardStatus()},
-                styles);
-            return writeAndAttach(wb, "InwardReport_" + strDate + ".xlsx", !list.isEmpty(), helper);
+                    kk.getCustomerinvoiceno(), kk.getCustomerinvoicedate(), kk.getInwardStatus()};
+
+            addSheet(wb, "Inward_Report", headers, list, rowMapper, styles);
+            if (!stockTransferList.isEmpty()) {
+                addSheet(wb, "Stock_Transfer", headers, stockTransferList, rowMapper, styles);
+            }
+            boolean hasData = !list.isEmpty() || !stockTransferList.isEmpty();
+            return writeAndAttach(wb, "InwardReport_" + strDate + ".xlsx", hasData, helper);
         } catch (Exception e) {
             e.printStackTrace();
             log.error("createInwardDailyReport failed partyId={}", partyId, e);
@@ -692,7 +701,7 @@ public class ReportsServiceImpl implements ReportsService {
             WorkbookStyles                styles = new WorkbookStyles(wb);
             List<OutwardReportViewEntity> list   =
                 outwardReportViewRepository.findByPartyIdAndMnthAndYer(partyId, month, year);
-            addOutwardSheet(wb, list, styles);
+            addOutwardSheet(wb, "Outward_Report", list, styles);
             return writeAndAttach(wb, "OutwardReport_" + months.get(month) + ".xlsx", !list.isEmpty(), helper);
         } catch (Exception e) {
         	e.printStackTrace();
@@ -712,15 +721,25 @@ public class ReportsServiceImpl implements ReportsService {
                     .appendPattern("dd-MMM-yyyy").toFormatter(java.util.Locale.ENGLISH));
 
             // Fetch the month, then keep only rows invoiced on the report date
+            // Coils that came from a Stock Transfer (inward delivery id > 0) go to their own sheet
             List<OutwardReportViewEntity> list = new ArrayList<>();
+            List<OutwardReportViewEntity> stockTransferList = new ArrayList<>();
             for (OutwardReportViewEntity kk : outwardReportViewRepository.findByPartyIdAndMnthAndYer(
                     partyId, reportDate.getMonthValue(), reportDate.getYear())) {
                 //if (reportDate.equals(parseReceivedDate(kk.getSapinvoicedate()))) {
-                    list.add(kk);
+                    if (kk.getFromStockTransfer() != null && kk.getFromStockTransfer() > 0) {
+                        stockTransferList.add(kk);
+                    } else {
+                        list.add(kk);
+                    }
                // }
             }
-            addOutwardSheet(wb, list, styles);
-            return writeAndAttach(wb, "OutwardReport_" + strDate + ".xlsx", !list.isEmpty(), helper);
+            addOutwardSheet(wb, "Outward_Report", list, styles);
+            if (!stockTransferList.isEmpty()) {
+                addOutwardSheet(wb, "Stock_Transfer", stockTransferList, styles);
+            }
+            boolean hasData = !list.isEmpty() || !stockTransferList.isEmpty();
+            return writeAndAttach(wb, "OutwardReport_" + strDate + ".xlsx", hasData, helper);
         } catch (Exception e) {
             e.printStackTrace();
             log.error("createOutwardDailyReport failed partyId={}", partyId, e);
@@ -728,12 +747,12 @@ public class ReportsServiceImpl implements ReportsService {
         return true;
     }
 
-    private void addOutwardSheet(XSSFWorkbook wb, List<OutwardReportViewEntity> list, WorkbookStyles styles) {
+    private void addOutwardSheet(XSSFWorkbook wb, String sheetName, List<OutwardReportViewEntity> list, WorkbookStyles styles) {
 			Object[] hdrs = { "S.No", "Aspen DC No", "customer name", "sap invoice No",
 					"sap invoice date", "material description", "vehicleno", "tdc no", "process type",
 					"Qty", "Rate", "Sub Total", "Total Amount", "CGST 9%", "SGST 9%", "Gross Amount" };
 
-            Sheet  sheet  = wb.createSheet("Outward_Report");
+            Sheet  sheet  = wb.createSheet(sheetName);
             int[]  maxLen = new int[hdrs.length];
 
             Row hRow = sheet.createRow(0);

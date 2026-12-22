@@ -96,4 +96,8 @@ public class OutwardReportViewEntity {
 	@Column(name = "party_id")
 	private int partyId;
 
+	/** 1 when the coil came from a Stock Transfer (inward delivery_id > 0), otherwise 0. */
+	@Column(name = "from_stock_transfer")
+	private Integer fromStockTransfer;
+
 }

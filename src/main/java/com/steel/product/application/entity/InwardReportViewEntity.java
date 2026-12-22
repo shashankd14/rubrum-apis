@@ -73,4 +73,8 @@ public class InwardReportViewEntity {
 	@Column(name = "party_id")
 	private int partyId;
 
+	/** Stock Transfer delivery that created this coil; 0 for a normal inward. */
+	@Column(name = "delivery_id")
+	private Integer deliveryId;
+
 }

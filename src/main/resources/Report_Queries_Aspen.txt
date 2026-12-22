@@ -1116,7 +1116,7 @@
 			(SELECT   `product_tblpartydetails`.`partyname` FROM    `product_tblpartydetails` WHERE (`product_tblpartydetails`.`npartyid` = `inward`.`npartyid`)) AS `customer_name`,
 				`inward`.`coilnumber` AS `coilnumber`,
 				`inward`.`customerbatchid` AS `customerbatchid`,
-				`inward`.`batchnumber` AS `mother_coil_no`,
+				`inward`.`batchnumber` AS `mothercoilno`,
 				DATE_FORMAT(`inward`.`dreceiveddate`, '%d-%m-%Y') AS `received_date`,
 				(CASE WHEN (`inward`.`remarks` = 'undefined') THEN ' '  ELSE `inward`.`remarks`
 				END) AS `remarks`,
@@ -1132,10 +1132,10 @@
 				 (select `product_tblmatdescription`.`vdescription` from `product_tblmatdescription`  where (`product_tblmatdescription`.`nmatid` = `inward`.`nmatid`)) AS `material_desc`,
  		        (SELECT  `stts`.`statusname` FROM `product_status` `stts`  WHERE (`stts`.`statusid` = `inward`.`vstatus`)) AS inward_status,
 				`inward`.`dreceiveddate` AS `createdon`,vlorryno as vehicleno,
-				`inward`.`npartyid` AS party_id, MONTH(`inward`.`dreceiveddate`) mnth, YEAR( `inward`.`dreceiveddate`) yer
+				`inward`.`npartyid` AS party_id, MONTH(`inward`.`dreceiveddate`) mnth, YEAR( `inward`.`dreceiveddate`) yer,
+				IFNULL(`inward`.`delivery_id`, 0) AS `delivery_id`
 			FROM
 				`product_tblinwardentry` `inward`
-			where `inward`.coilnumber ='A44536'
 			ORDER BY `inward`.`inwardentryid` DESC;
 			
 	
@@ -1149,7 +1149,7 @@
 		  `material_grade`,
 		 `material_desc`,
 		  mnth,vehicleno,
-		 yer, party_id,  
+		 yer, party_id, from_stock_transfer,
          ROUND(sum(qty), 3) as qty, 
          rate,
          sum(totalprice) Subtotal,         
@@ -1161,6 +1161,7 @@
 			SELECT	
 				dc.deliveryid AS aspendcno,
 				dc.deliveryid AS deliveryid,
+				CASE WHEN inw.delivery_id > 0 THEN 1 ELSE 0 END AS from_stock_transfer,
 				ins.processid,
 				inw.customerbatchid AS customerbatchid,
 				ins.remarks AS sapinvoiceno,
@@ -1223,7 +1224,7 @@
 		) a
 		WHERE siltcutcnt = 0
 		group by aspendcno, deliveryid, processid, sapinvoiceno, sapinvoicedate, tdc_no, vehicleno, mnth,
-		yer, party_id, processname, customername 
+		yer, party_id, processname, customername, from_stock_transfer
 		;
 
 
