@@ -3,10 +3,9 @@ package com.steel.product.trading.service;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.steel.product.application.service.AWSS3Service;
+import com.steel.product.trading.repository.SellerAttachmentRepository;
 import lombok.extern.log4j.Log4j2;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
-import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
@@ -15,18 +14,23 @@ import java.util.*;
 @Service
 @Log4j2
 public class InwardAttachmentService {
+    private static final String INWARD = "INWARD";
+    private static final String VEHICLE = "VEHICLE";
     public static final String DOCUMENT = "DOCUMENT";
     public static final String QC_CERTIFICATE = "QC_CERTIFICATE";
     public static final String ITEM_IMAGE = "ITEM_IMAGE";
+    public static final String WEIGHMENT_SLIP = "WEIGHMENT_SLIP";
     private static final Set<String> TYPES = new HashSet<>(Arrays.asList("application/pdf", "image/jpeg", "image/png", "image/webp"));
     private final AWSS3Service storage;
     private final ObjectMapper mapper;
     private final JdbcTemplate jdbc;
+    private final SellerAttachmentRepository attachments;
 
-    public InwardAttachmentService(AWSS3Service storage, ObjectMapper mapper, JdbcTemplate jdbc) {
+    public InwardAttachmentService(AWSS3Service storage, ObjectMapper mapper, JdbcTemplate jdbc, SellerAttachmentRepository attachments) {
         this.storage = storage;
         this.mapper = mapper;
         this.jdbc = jdbc;
+        this.attachments = attachments;
     }
 
     /** S3 folder for each part of the inward screen (reseller/inward/<part>/...). */
@@ -35,6 +39,7 @@ public class InwardAttachmentService {
         PARTS.put(DOCUMENT, "logistics-documents");
         PARTS.put(ITEM_IMAGE, "item-images");
         PARTS.put(QC_CERTIFICATE, "qc-certificates");
+        PARTS.put(WEIGHMENT_SLIP, "weighment-slips");
     }
     private static final String KEY_PREFIX = "reseller/inward/";
     private static final String LEGACY_KEY_PREFIX = "inward_";
@@ -78,42 +83,33 @@ public class InwardAttachmentService {
         }
     }
 
-    public void replace(int inwardId, Integer itemchildId, String type, List<Map<String, Object>> files) {
-        if (itemchildId == null) {
-            jdbc.update("DELETE FROM trading_inward_attachment WHERE inward_id = ? AND itemchild_id IS NULL AND attachment_type = ?", inwardId, type);
-        } else {
-            jdbc.update("DELETE FROM trading_inward_attachment WHERE itemchild_id = ? AND attachment_type = ?", itemchildId, type);
-        }
-        if (files == null || files.isEmpty()) return;
-        List<Object[]> rows = new ArrayList<>();
-        for (int i = 0; i < files.size(); i++) {
-            Map<String, Object> file = files.get(i);
-            Object size = file.get("size");
-            rows.add(new Object[] { inwardId, itemchildId, type, file.get("key"), file.get("name"),
-                size instanceof Number ? ((Number) size).longValue() : null, file.get("type"), i + 1 });
-        }
-        jdbc.batchUpdate("INSERT INTO trading_inward_attachment (inward_id, itemchild_id, attachment_type, file_key, file_name, file_size, mime_type, sort_order) "
-            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows);
+    /** Replaces one kind of file of an inward, or of one of its items when itemchildId is given. */
+    public void replace(int inwardId, Integer itemchildId, String type, List<Map<String, Object>> files, Integer userId) {
+        attachments.replace(INWARD, type, itemchildId == null ? inwardId : itemchildId, files, userId);
+    }
+
+    /** Replaces the weighment slips of an inward vehicle entry. */
+    public void replaceVehicleSlips(int vehicleEntryId, List<Map<String, Object>> files, Integer userId) {
+        attachments.replace(VEHICLE, WEIGHMENT_SLIP, vehicleEntryId, files, userId);
+    }
+
+    /** Weighment slips of an inward vehicle entry, each with a link to open it. */
+    public List<Map<String, Object>> loadVehicleSlips(int vehicleEntryId) {
+        List<Map<String, Object>> files = attachments.load(VEHICLE, WEIGHMENT_SLIP, vehicleEntryId);
+        files.forEach(this::addUrl);
+        return files;
+    }
+
+    private void addUrl(Map<String, Object> file) {
+        if (isInwardKey(file.get("key"))) file.put("url", storage.generatePresignedUrlForTrading((String) file.get("key")));
     }
 
     public Map<String, String> loadWithUrls(Collection<Integer> inwardIds) {
         Map<String, List<Map<String, Object>>> grouped = new HashMap<>();
-        if (inwardIds == null || inwardIds.isEmpty()) return new HashMap<>();
-        new NamedParameterJdbcTemplate(jdbc).query("SELECT * FROM trading_inward_attachment WHERE inward_id IN (:ids) "
-            + "ORDER BY inward_id, itemchild_id, attachment_type, sort_order, attachment_id",
-            new MapSqlParameterSource("ids", inwardIds), rs -> {
-                Map<String, Object> file = new LinkedHashMap<>();
-                String key = rs.getString("file_key");
-                file.put("key", key);
-                file.put("name", rs.getString("file_name"));
-                Number size = (Number) rs.getObject("file_size");
-                file.put("size", size == null ? null : size.longValue());
-                file.put("type", rs.getString("mime_type"));
-                if (isInwardKey(key)) file.put("url", storage.generatePresignedUrlForTrading(key));
-                Number itemchildId = (Number) rs.getObject("itemchild_id");
-                grouped.computeIfAbsent(lookupKey(rs.getInt("inward_id"), itemchildId == null ? null : itemchildId.intValue(),
-                    rs.getString("attachment_type")), k -> new ArrayList<>()).add(file);
-            });
+        for (SellerAttachmentRepository.InwardFile row : attachments.loadInwards(inwardIds)) {
+            addUrl(row.file);
+            grouped.computeIfAbsent(lookupKey(row.inwardId, row.itemchildId, row.subModule), k -> new ArrayList<>()).add(row.file);
+        }
         Map<String, String> result = new HashMap<>();
         for (Map.Entry<String, List<Map<String, Object>>> entry : grouped.entrySet()) {
             try {
@@ -135,21 +131,21 @@ public class InwardAttachmentService {
         for (String[] column : new String[][] { { "documents_json", DOCUMENT }, { "qc_certificates_json", QC_CERTIFICATE } }) {
             List<Map<String, Object>> rows = jdbc.queryForList("SELECT i.inward_id, i." + column[0] + " AS files FROM trading_inward i "
                 + "WHERE i." + column[0] + " IS NOT NULL AND i." + column[0] + " <> '' AND i." + column[0] + " <> '[]' AND NOT EXISTS "
-                + "(SELECT 1 FROM trading_inward_attachment a WHERE a.inward_id = i.inward_id AND a.itemchild_id IS NULL AND a.attachment_type = ?)", column[1]);
+                + "(SELECT 1 FROM trading_seller_attachment a WHERE a.module = 'INWARD' AND a.reference_id = i.inward_id AND a.sub_module = ?)", column[1]);
             for (Map<String, Object> row : rows) {
                 List<Map<String, Object>> files = legacy(row.get("files"));
                 if (files == null) { skipped.add("inward " + row.get("inward_id")); continue; }
-                replace(((Number) row.get("inward_id")).intValue(), null, column[1], files);
+                replace(((Number) row.get("inward_id")).intValue(), null, column[1], files, null);
                 migrated++;
             }
         }
         List<Map<String, Object>> images = jdbc.queryForList("SELECT c.inwardid, c.itemchild_id, c.images_json AS files FROM trading_inward_items c "
             + "WHERE c.images_json IS NOT NULL AND c.images_json <> '' AND c.images_json <> '[]' AND NOT EXISTS "
-            + "(SELECT 1 FROM trading_inward_attachment a WHERE a.itemchild_id = c.itemchild_id AND a.attachment_type = ?)", ITEM_IMAGE);
+            + "(SELECT 1 FROM trading_seller_attachment a WHERE a.module = 'INWARD' AND a.reference_id = c.itemchild_id AND a.sub_module = ?)", ITEM_IMAGE);
         for (Map<String, Object> row : images) {
             List<Map<String, Object>> files = legacy(row.get("files"));
             if (files == null) { skipped.add("item " + row.get("itemchild_id")); continue; }
-            replace(((Number) row.get("inwardid")).intValue(), ((Number) row.get("itemchild_id")).intValue(), ITEM_IMAGE, files);
+            replace(((Number) row.get("inwardid")).intValue(), ((Number) row.get("itemchild_id")).intValue(), ITEM_IMAGE, files, null);
             migrated++;
         }
         if (!skipped.isEmpty()) log.warn("Inward attachments not migrated, invalid legacy JSON for {}", skipped);

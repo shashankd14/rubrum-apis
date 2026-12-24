@@ -23,6 +23,10 @@ public interface VendorRepository extends JpaRepository<VendorEntity, Integer> {
 	@Query("select inw from VendorEntity inw where inw.isDeleted is false and inw.vendorName = :vendorName")
 	List<VendorEntity> findByVendorName(@Param("vendorName") String vendorName);
 
+	/** Active vendors with this GST number; pass it trimmed and in upper case. */
+	@Query("select inw from VendorEntity inw where inw.isDeleted is false and upper(trim(inw.gstNumber)) = :gstNumber")
+	List<VendorEntity> findByGstNumber(@Param("gstNumber") String gstNumber);
+
 	@Query("select inw from VendorEntity inw where inw.isDeleted is false and inw.vendorName like %:searchText%")
 	Page<VendorEntity> findAllWithSearchText(@Param("searchText") String searchText, Pageable pageable);
 

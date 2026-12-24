@@ -100,6 +100,11 @@ public class InwardTradingResponse {
 	/** Freight deduction and debit note saved for this inward, if any. */
 	private com.steel.product.trading.request.InwardRecovery recovery;
 
+	/** Weighbridge weighment saved for this inward, if any. */
+	private com.steel.product.trading.request.InwardWeighment weighment;
+
+	private String weighmentSlipsJson;
+
 	private Boolean raiseDebitNote;
 
 	private Date createdOn;

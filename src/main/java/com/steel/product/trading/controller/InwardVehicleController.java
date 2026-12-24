@@ -33,7 +33,7 @@ public class InwardVehicleController {
 	}
 
 	/** Body: vehicleEntryId (to update), vehicleNo, weighbridgeId, locationId, entryDate, grossKg, tareKg,
-	 * weighmentSlipNo, remarks, invoices (list of invoice numbers), userId. */
+	 * weighmentSlipNo, weighmentSlipsJson (uploaded slips), remarks, invoices (list of invoice numbers), userId. */
 	@PostMapping(value = "/inward/vehicle/save", produces = "application/json")
 	public ResponseEntity<Object> save(@RequestBody Map<String, Object> body) {
 		try {

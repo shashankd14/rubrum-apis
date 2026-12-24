@@ -20,6 +20,8 @@ import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.steel.product.trading.service.InwardAttachmentService;
+
 /**
  * Inward vehicle entries (trading_inward_vehicle): the vehicle, its weighbridge weighment and the invoices it carried.
  * Each invoice is received as a normal inward and linked here once that inward is saved.
@@ -32,8 +34,11 @@ public class InwardVehicleRepository {
 
 	private final NamedParameterJdbcTemplate jdbc;
 
-	public InwardVehicleRepository(NamedParameterJdbcTemplate jdbc) {
+	private final InwardAttachmentService attachments;
+
+	public InwardVehicleRepository(NamedParameterJdbcTemplate jdbc, InwardAttachmentService attachments) {
 		this.jdbc = jdbc;
+		this.attachments = attachments;
 	}
 
 	/** Creates or updates an entry; returns its id. Invoices already received cannot be removed. */
@@ -53,6 +58,9 @@ public class InwardVehicleRepository {
 		LocalDateTime when = dateTime(input.get("entryDate"));
 		List<String> invoices = invoices(input.get("invoices"));
 		if (invoices.isEmpty()) throw new IllegalArgumentException("Add at least one invoice number.");
+		// Older clients do not send the slips; the saved ones are then kept.
+		List<Map<String, Object>> slips = input.get("weighmentSlipsJson") == null ? null
+				: attachments.normalize(String.valueOf(input.get("weighmentSlipsJson")));
 
 		MapSqlParameterSource p = new MapSqlParameterSource("vehicle", vehicle).addValue("weighbridge", weighbridgeId)
 				.addValue("location", locationId).addValue("date", Timestamp.valueOf(when)).addValue("gross", gross)
@@ -95,6 +103,7 @@ public class InwardVehicleRepository {
 				jdbc.update("INSERT INTO trading_inward_vehicle_invoice (vehicle_entry_id, invoice_no, sort_order) VALUES (:id, :no, :order)", line);
 			}
 		}
+		if (slips != null) attachments.replaceVehicleSlips(id, slips, userId);
 		return id;
 	}
 
@@ -141,6 +150,7 @@ public class InwardVehicleRepository {
 			invoice.put("vendorName", row.get("vendor_name"));
 			BigDecimal kg = decimal(row.get("received_kg"));
 			invoice.put("receivedKg", inwardNo == null ? null : kg);
+			invoice.put("invoiceKg", inwardNo == null ? null : decimal(row.get("invoice_kg")));
 			if (inwardNo != null) {
 				done++;
 				received = received.add(kg);
@@ -149,6 +159,7 @@ public class InwardVehicleRepository {
 			invoices.add(invoice);
 		}
 		entry.put("invoices", invoices);
+		entry.put("weighmentSlips", attachments.loadVehicleSlips(id));
 		entry.put("receivedInvoices", done);
 		entry.put("receivedKg", received.setScale(3, RoundingMode.HALF_UP));
 		entry.put("invoiceKg", invoiced.setScale(3, RoundingMode.HALF_UP));

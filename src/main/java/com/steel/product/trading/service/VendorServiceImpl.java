@@ -61,6 +61,11 @@ public class VendorServiceImpl implements VendorService {
 					if(testItemName!=null && testItemName.size()>0) {
 						return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Vendor Name already used\"}", header, HttpStatus.CONFLICT);
 					}
+					// Only a changed GST is checked, so older records that already share one can still be edited.
+					if (!gst(vendorEntity.getGstNumber()).equals(gst(oldEntity.getGstNumber()))) {
+						ResponseEntity<Object> duplicate = duplicateGst(vendorEntity.getGstNumber(), oldEntity.getVendorId());
+						if (duplicate != null) return duplicate;
+					}
 					vendorEntity.setUpdatedBy( vendorRequest.getUserId());
 					vendorEntity.setUpdatedOn(new Date());
 					vendorEntity.setCreatedBy(oldEntity.getCreatedBy());
@@ -74,6 +79,8 @@ public class VendorServiceImpl implements VendorService {
 				if(testItemName!=null && testItemName.size()>0) {
 					return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Vendor Name already used\"}", header, HttpStatus.CONFLICT);
 				}
+				ResponseEntity<Object> duplicate = duplicateGst(vendorEntity.getGstNumber(), null);
+				if (duplicate != null) return duplicate;
 				vendorEntity.setCreatedBy(vendorRequest.getUserId());
 				vendorEntity.setCreatedOn(new Date());
 			}
@@ -90,6 +97,22 @@ public class VendorServiceImpl implements VendorService {
 			response = TradingErrors.failure("save the vendor", e);
 		}
 		return response;
+	}
+
+	private static String gst(String value) {
+		return value == null ? "" : value.trim().toUpperCase();
+	}
+
+	/** The error to return when another active vendor has this GST number; null when it is free or blank. */
+	private ResponseEntity<Object> duplicateGst(String gstNumber, Integer ownId) {
+		String gst = gst(gstNumber);
+		if (gst.isEmpty()) return null;
+		for (VendorEntity other : vendorRepository.findByGstNumber(gst)) {
+			if (!other.getVendorId().equals(ownId)) {
+				return TradingErrors.body(HttpStatus.CONFLICT, "GST number " + gst + " is already used by vendor " + other.getVendorName() + ".", null);
+			}
+		}
+		return null;
 	}
 
 	/** Sortable list columns and the entity property each orders by. */

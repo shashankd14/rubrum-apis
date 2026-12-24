@@ -22,6 +22,10 @@ public interface CustomerRepository extends JpaRepository<CustomerEntity, Intege
 	@Query("select inw from CustomerEntity inw where inw.isDeleted is false and inw.customerName = :customerName")
 	List<CustomerEntity> findByCustomerName(@Param("customerName") String customerName);
 
+	/** Active customers with this GST number; pass it trimmed and in upper case. */
+	@Query("select inw from CustomerEntity inw where inw.isDeleted is false and upper(trim(inw.gstNumber)) = :gstNumber")
+	List<CustomerEntity> findByGstNumber(@Param("gstNumber") String gstNumber);
+
 	@Query("select inw from CustomerEntity inw where inw.isDeleted is false and inw.customerName like %:searchText%")
 	Page<CustomerEntity> findAllWithSearchText(@Param("searchText") String searchText, Pageable pageable);
 

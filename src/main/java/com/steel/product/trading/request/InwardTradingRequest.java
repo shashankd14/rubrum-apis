@@ -101,6 +101,12 @@ public class InwardTradingRequest extends BaseRequest {
 	/** Freight deduction and debit note details; used when deductFreight / raiseDebitNote is on. */
 	private InwardRecovery recovery;
 
+	/** Weighbridge weighment of this invoice. Older clients do not send it; the saved one is then kept. */
+	private InwardWeighment weighment;
+
+	/** Uploaded weighment slips; kept as saved when not sent. */
+	private String weighmentSlipsJson;
+
 	private BigDecimal invoiceValue;
 
 	private Date receivedDate;

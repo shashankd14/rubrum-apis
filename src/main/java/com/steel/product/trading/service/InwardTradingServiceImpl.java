@@ -78,6 +78,9 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 
 	@Autowired
 	com.steel.product.trading.repository.InwardRecoveryRepository recoveryRepository;
+
+	@Autowired
+	com.steel.product.trading.repository.InwardWeighmentRepository weighmentRepository;
 	
 	@Override
 	@Transactional
@@ -106,6 +109,10 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 					: com.steel.product.trading.repository.InwardRecoveryRepository.normalize(request.getRecovery(), deductFreight, raiseDebitNote);
 			List<Map<String, Object>> qcCertificates = attachmentService.normalize(request.getQcCertificatesJson());
 			List<Map<String, Object>> documents = attachmentService.normalize(request.getDocumentsJson());
+			com.steel.product.trading.request.InwardWeighment weighment = request.getWeighment() == null ? null
+					: com.steel.product.trading.repository.InwardWeighmentRepository.normalize(request.getWeighment());
+			List<Map<String, Object>> weighmentSlips = request.getWeighmentSlipsJson() == null ? null
+					: attachmentService.normalize(request.getWeighmentSlipsJson());
 			List<Map.Entry<InwardTradingChildEntity, List<Map<String, Object>>>> itemImages = new ArrayList<>();
 			inwardTradingEntity.setQcCertificatesJson(null);
 			inwardTradingEntity.setDocumentsJson(null);
@@ -240,10 +247,14 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 				// Weights may have changed: the freight / debit note shares follow the items.
 				recoveryRepository.recomputeCostReduction(inwardTradingEntity.getInwardId());
 			}
-			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.DOCUMENT, documents);
-			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.QC_CERTIFICATE, qcCertificates);
+			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.DOCUMENT, documents, request.getUserId());
+			attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.QC_CERTIFICATE, qcCertificates, request.getUserId());
+			if (weighment != null) weighmentRepository.replace(inwardTradingEntity.getInwardId(), weighment);
+			if (weighmentSlips != null) {
+				attachmentService.replace(inwardTradingEntity.getInwardId(), null, InwardAttachmentService.WEIGHMENT_SLIP, weighmentSlips, request.getUserId());
+			}
 			for (Map.Entry<InwardTradingChildEntity, List<Map<String, Object>>> images : itemImages) {
-				attachmentService.replace(inwardTradingEntity.getInwardId(), images.getKey().getItemchildId(), InwardAttachmentService.ITEM_IMAGE, images.getValue());
+				attachmentService.replace(inwardTradingEntity.getInwardId(), images.getKey().getItemchildId(), InwardAttachmentService.ITEM_IMAGE, images.getValue(), request.getUserId());
 			}
 			Map<String, Object> responseBody = new HashMap<>();
 			responseBody.put("status", "success");
@@ -283,6 +294,7 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 		Map<String, String> attachments = attachmentService.loadWithUrls(inwardIdsList);
 		Map<Integer, List<OtherChargeLine>> otherCharges = otherChargeRepository.load(inwardIdsList);
 		Map<Integer, com.steel.product.trading.request.InwardRecovery> recoveries = recoveryRepository.load(inwardIdsList);
+		Map<Integer, com.steel.product.trading.request.InwardWeighment> weighments = weighmentRepository.load(inwardIdsList);
 		Map<Integer, List<InwardTradingChildResponse>> map = new LinkedHashMap<>();
 		Map<Integer, InwardTradingResponse> inwardMap = new LinkedHashMap<>();
 		List<InwardTradingResponse> responseList = new ArrayList<>();
@@ -392,6 +404,8 @@ public class InwardTradingServiceImpl implements InwardTradingService {
 				inward.setItemsList(map.get(inwardId));
 				inward.setOtherChargeLines(otherCharges.getOrDefault(inwardId, new ArrayList<>()));
 				inward.setRecovery(recoveries.get(inwardId));
+				inward.setWeighment(weighments.get(inwardId));
+				inward.setWeighmentSlipsJson(attachments.getOrDefault(InwardAttachmentService.lookupKey(inwardId, null, InwardAttachmentService.WEIGHMENT_SLIP), "[]"));
 				responseList.add(inward);
 			}
 		}

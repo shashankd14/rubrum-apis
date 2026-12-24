@@ -61,6 +61,11 @@ public class CustomerServiceImpl implements CustomerService {
 					if(testItemName!=null && testItemName.size()>0) {
 						return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Customer Name already used\"}", header, HttpStatus.CONFLICT);
 					}
+					// Only a changed GST is checked, so older records that already share one can still be edited.
+					if (!gst(customerEntity.getGstNumber()).equals(gst(oldEntity.getGstNumber()))) {
+						ResponseEntity<Object> duplicate = duplicateGst(customerEntity.getGstNumber(), oldEntity.getCustomerId());
+						if (duplicate != null) return duplicate;
+					}
 					customerEntity.setUpdatedBy( customerRequest.getUserId());
 					customerEntity.setUpdatedOn(new Date());
 					customerEntity.setCreatedBy(oldEntity.getCreatedBy());
@@ -74,6 +79,8 @@ public class CustomerServiceImpl implements CustomerService {
 				if(testItemName!=null && testItemName.size()>0) {
 					return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Entered Customer Name already used\"}", header, HttpStatus.CONFLICT);
 				}
+				ResponseEntity<Object> duplicate = duplicateGst(customerEntity.getGstNumber(), null);
+				if (duplicate != null) return duplicate;
 				customerEntity.setCreatedBy(customerRequest.getUserId());
 				customerEntity.setCreatedOn(new Date());
 			}
@@ -90,6 +97,22 @@ public class CustomerServiceImpl implements CustomerService {
 			response = TradingErrors.failure("save the customer", e);
 		}
 		return response;
+	}
+
+	private static String gst(String value) {
+		return value == null ? "" : value.trim().toUpperCase();
+	}
+
+	/** The error to return when another active customer has this GST number; null when it is free or blank. */
+	private ResponseEntity<Object> duplicateGst(String gstNumber, Integer ownId) {
+		String gst = gst(gstNumber);
+		if (gst.isEmpty()) return null;
+		for (CustomerEntity other : customerRepository.findByGstNumber(gst)) {
+			if (!other.getCustomerId().equals(ownId)) {
+				return TradingErrors.body(HttpStatus.CONFLICT, "GST number " + gst + " is already used by customer " + other.getCustomerName() + ".", null);
+			}
+		}
+		return null;
 	}
 
 	/** Sortable list columns and the entity property each orders by. */
