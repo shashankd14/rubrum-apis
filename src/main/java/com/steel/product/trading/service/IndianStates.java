@@ -1,13 +1,16 @@
 package com.steel.product.trading.service;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
  * Indian states / UTs: the same state may be saved as its name ("Karnataka"), its short code ("KA") or its GST state
  * code ("29"). Two addresses are in the same state when their keys match. Same list as the screen's states.ts.
  */
-final class IndianStates {
+public final class IndianStates {
 
 	// { short code, GST code, names... }
 	private static final String[][] STATES = {
@@ -63,6 +66,23 @@ final class IndianStates {
 
 	private static String squash(String text) {
 		return text.toUpperCase().replace("&", "AND").replaceAll("[^A-Z0-9]", "");
+	}
+
+	/** Full state names in alphabetical order. */
+	public static List<String> names() {
+		List<String> names = new ArrayList<>();
+		for (String[] state : STATES) names.add(state[2]);
+		Collections.sort(names);
+		return Collections.unmodifiableList(names);
+	}
+
+	/** The full name for any spelling, short code or GST code; null when the state is not known. */
+	public static String name(String text) {
+		String key = LOOKUP.get(squash(text));
+		for (String[] state : STATES) {
+			if (state[0].equals(key)) return state[2];
+		}
+		return null;
 	}
 
 	/** One key per state for any spelling; the cleaned text when the state is not known; null when blank. */

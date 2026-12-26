@@ -4,7 +4,6 @@ import java.beans.PropertyDescriptor;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.util.Arrays;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,7 +36,6 @@ import com.steel.product.trading.repository.CategoryRepository;
 import com.steel.product.trading.repository.SubCategoryRepository;
 import com.steel.product.trading.request.BaseRequest;
 import com.steel.product.trading.request.CustomerRequest;
-import com.steel.product.trading.request.ContactMasterRequest;
 import com.steel.product.trading.request.LocationRequest;
 import com.steel.product.trading.request.MaterialMasterRequest;
 import com.steel.product.trading.request.VendorRequest;
@@ -110,19 +108,10 @@ public class SellerMasterExcelImportService {
                                 values.put(header, value);
                             }
                         }
-                        BaseRequest request = request(values, type);
-                        request.setUserId(userId);
-                        ResponseEntity<Object> result = save(name, request, values, userId);
-                        if (result == null || !result.getStatusCode().is2xxSuccessful()) {
-                            String message = "Unable to save master data";
-                            if (result != null && result.getBody() != null) {
-                                JsonNode body = mapper.readTree(result.getBody().toString());
-                                message = body.path("message").asText(message).trim();
-                            }
-                            throw invalid(message);
+                        String rejection = saveRow(name, values, userId);
+                        if (rejection != null) {
+                            throw invalid(rejection);
                         }
-                        // Surface database constraints against the correct row before reporting success.
-                        entityManager.flush();
                         count++;
                     } catch (ResponseStatusException ex) {
                         throw invalid(context + ex.getReason());
@@ -148,6 +137,29 @@ public class SellerMasterExcelImportService {
         result.put("totalImported", total);
         result.put("imported", counts);
         return result;
+    }
+
+    /**
+     * Saves one row of the named master (see requestType) from its request field values, inside the caller's transaction.
+     * Returns null when saved, or the reason the save service refused it.
+     */
+    public String saveRow(String name, Map<String, String> values, Integer userId) throws Exception {
+        BaseRequest request = request(values, requestType(name));
+        request.setUserId(userId);
+        ResponseEntity<Object> result = save(name, request, values, userId);
+        if (result == null || !result.getStatusCode().is2xxSuccessful()) {
+            String message = "Unable to save master data";
+            if (result != null && result.getBody() != null) {
+                // The save services answer with either a JSON string or a map.
+                JsonNode body = result.getBody() instanceof String ? mapper.readTree((String) result.getBody())
+                        : mapper.valueToTree(result.getBody());
+                message = body.path("message").asText(message).trim();
+            }
+            return message;
+        }
+        // Surface database constraints against the correct row before reporting success.
+        entityManager.flush();
+        return null;
     }
 
     private Class<? extends BaseRequest> requestType(String name) {
@@ -261,26 +273,7 @@ public class SellerMasterExcelImportService {
                 normalizeMaterialParams(material);
                 return materialService.save(material, null, null);
             case "Vendor": return vendorService.save((VendorRequest) request);
-            case "Location":
-                LocationRequest location = (LocationRequest) request;
-                // Location stores contacts in trading_contact_master, rather than on the location entity.
-                if (values.keySet().stream().anyMatch(Arrays.asList("contactName", "phoneNo", "contactNo", "emailId")::contains)) {
-                    if (location.getContactName() == null || location.getPhoneNo() == null) {
-                        throw invalid("Location contactName and phoneNo are required when contact details are supplied");
-                    }
-                    ContactMasterRequest contact = new ContactMasterRequest();
-                    contact.setContactName(location.getContactName());
-                    contact.setPhoneNo(location.getPhoneNo());
-                    contact.setAlternatePhoneNo(location.getContactNo());
-                    contact.setEmailId(location.getEmailId());
-                    List<ContactMasterRequest> contacts = new ArrayList<>();
-                    contacts.add(contact);
-                    if (location.getAdditionalContacts() != null) {
-                        contacts.addAll(location.getAdditionalContacts());
-                    }
-                    location.setAdditionalContacts(contacts);
-                }
-                return locationService.save(location);
+            case "Location": return locationService.save((LocationRequest) request);
             case "Customer": return customerService.save((CustomerRequest) request);
             default: return weighbridgeService.save((WeighbridgeRequest) request);
         }

@@ -29,6 +29,19 @@ public class LocationEntity {
 	@Column(name = "branch_type")
 	private String branchType;
 
+	// Main contact; further contacts are in trading_contact_master
+	@Column(name = "contact_name")
+	private String contactName;
+
+	@Column(name = "phone_no")
+	private String phoneNo;
+
+	@Column(name = "contact_no")
+	private String contactNo;
+
+	@Column(name = "email_id")
+	private String emailId;
+
 	// Address
 	@Column(name = "address1")
 	private String address1;
