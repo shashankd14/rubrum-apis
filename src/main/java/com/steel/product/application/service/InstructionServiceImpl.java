@@ -1343,7 +1343,7 @@ public class InstructionServiceImpl implements InstructionService {
         List<Integer> packetClassificationIds = new ArrayList<>();
         List<Integer> endUserTagIds = new ArrayList<>();
         for (InstructionSaveRequestDto instructionSaveRequestDto : instructionSaveRequestDtos) {
-            if(processId == 1 || processId == 3 || processId == 10 || processId == 9) {//for cut and tmt
+            if(processId == 1 || processId == 3 || processId == 10 || processId == 9 || processId == 11) {//for cut and tmt
                 incomingWeight += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedWeight(), Float::sum);
                 incomingLength += instructionSaveRequestDto.getInstructionRequestDTOs().stream().reduce(0f, (sum, dto) -> sum + dto.getPlannedLength()*dto.getPlannedNoOfPieces(), Float::sum);
                 PartDetailsRequest = instructionSaveRequestDto.getPartDetailsRequest();
