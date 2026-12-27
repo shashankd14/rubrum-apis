@@ -43,6 +43,8 @@ public class WIPChildListResponseDTO {
 
 	private String soNo;
 
+	private String itemType;
+
 
 
 

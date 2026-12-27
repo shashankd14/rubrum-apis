@@ -169,6 +169,9 @@ public class Instruction {
     @Column(name = "mmid")
     private String mmid;
 
+    @Column(name = "item_type", length = 100)
+    private String itemType;
+
     /** fgReferenceId of the FG (cut-to-length) inventory adjustment this packet was sent in. */
     @Column(name = "fg_reference_id")
     private String fgReferenceId;
@@ -176,6 +179,10 @@ public class Instruction {
     /** FG inventory-adjustment status: SENT / FAILED on send, then whatever WMS reports via the callback. */
     @Column(name = "fg_inv_stts")
     private String fgInvStts;
+
+    /** Finished weight (KG) kept when the finish is cancelled (FGtoWIP), because the cancel overwrites actualWeight. */
+    @Column(name = "fg_reversal_weight")
+    private Float fgReversalWeight;
 
     /** Full raw response (or error body) returned by WMS for the FG inventory adjustment. */
     @Lob
@@ -235,6 +242,7 @@ public class Instruction {
 		instructionResponseDto.setActualYieldLossRatio(instruction.getPartDetails() != null ? instruction.getPartDetails().getActualYieldLossRatio(): null);
 		instructionResponseDto.setPdfS3Url(instruction.getPartDetails() != null ? instruction.getPartDetails().getPdfS3Url() : null);
 		instructionResponseDto.setSono(instruction.getSono());
+		instructionResponseDto.setItemType(instruction.getItemType());
 		instructionResponseDto.setFgReferenceId(instruction.getFgReferenceId());
 		instructionResponseDto.setFgInvStts(instruction.getFgInvStts());
 		instructionResponseDto.setFgInvResponse(instruction.getFgInvResponse());
@@ -349,6 +357,7 @@ public class Instruction {
 		copy.setIsSlitAndCut(this.getIsSlitAndCut());
 		copy.setSono(this.getSono());
 		copy.setMmid(this.getMmid());
+		copy.setItemType(this.getItemType());
 		copy.setFinishedDate(this.getFinishedDate());
 
 		// ===== RELATION REFERENCES =====

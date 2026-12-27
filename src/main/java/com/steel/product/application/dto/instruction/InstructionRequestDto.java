@@ -76,6 +76,8 @@ public class InstructionRequestDto {
 
 	private String mmid;
 
+	private String itemType;
+
 	private Boolean isSlitAndCut;
 
 	private InstructionRequestDto newInstruction =null;

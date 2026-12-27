@@ -110,6 +110,8 @@ public class InstructionResponseDto {
 
 	private String mmid;
 
+	private String itemType;
+
 	private BigDecimal plannedYieldLossRatio;
 
 	private BigDecimal actualYieldLossRatio;

@@ -46,9 +46,9 @@ public interface JSWIntegrationService {
 	ResponseEntity<Object> inventoryAdjustmentStatusUpdate(InventoryAdjustmentStatusUpdate request);
 
 	/**
-	 * FG (cut-to-length) inventory adjustment for packets just moved WIP -> FG.
-	 * One call = one cut = one fgReferenceId. Needs no delivery/DC id - only the coil (inwardId)
-	 * and the packets (instructionIds) that were just finished.
+	 * FG (cut-to-length) inventory adjustment for finish (WIPtoFG), edit finish (FGtoFG) and cancel finish (FGtoWIP).
+	 * One API call = one cut = one fgReferenceId; FGtoWIP makes one API call per distinct fgReferenceId. Needs no delivery/DC id - only the coil (inwardId)
+	 * and the packets (instructionIds) that were just updated.
 	 */
 	InventoryAdjustmentResponse inventoryAdjustmentFG(Integer string, List<Integer> list, String taskType, String fgReferenceId);
 }

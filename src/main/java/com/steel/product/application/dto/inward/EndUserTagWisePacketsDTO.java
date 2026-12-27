@@ -29,6 +29,8 @@ public class EndUserTagWisePacketsDTO {
 
 	private String createdBy;
 
+	private String itemType;
+
 
 
 

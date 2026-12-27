@@ -63,6 +63,7 @@ public class InstructionMapperImpl implements InstructionMapper {
             instruction.setAllocatedSoqty(instructionRequestDto.getPlannedWeight());
         }
         instruction.setMmid(instructionRequestDto.getMmid());
+        instruction.setItemType(instructionRequestDto.getItemType());
         instruction.setRemarks( instructionRequestDto.getRemarks() );
         instruction.setCreatedBy( instructionRequestDto.getCreatedBy() );
         instruction.setUpdatedBy( instructionRequestDto.getUpdatedBy() );
@@ -109,6 +110,7 @@ public class InstructionMapperImpl implements InstructionMapper {
         instructionResponseDto.setRemarks( instruction.getRemarks() );
         instructionResponseDto.setIsSlitAndCut( instruction.getIsSlitAndCut() );
         instructionResponseDto.setMmid( instruction.getMmid() );
+        instructionResponseDto.setItemType( instruction.getItemType() );
 
         return instructionResponseDto;
     }

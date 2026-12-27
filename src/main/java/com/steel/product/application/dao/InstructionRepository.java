@@ -57,7 +57,7 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
             @Param("instructionIds") List<Integer> instructionIds, @Param("mmid") String mmid);
 
     /**
-     * FGtoWIP / FGtoFG fromSku rows for one toSku: the SKU comes from the packet (product_instruction.mmid,
+     * FGtoFG fromSku rows for one toSku: the SKU comes from the packet (product_instruction.mmid,
      * falling back to the coil mm_id) instead of the coil. Same columns as {@link #prepareFgInvAdjustmentFrom}:
      * 0 weight (MT), 1 packet mmid, 2 coilnumber, 3 batch_id
      */
@@ -71,6 +71,28 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
     List<Object[]> prepareFgInvAdjustmentFromInstruction(@Param("inwardId") Integer inwardId,
             @Param("instructionIds") List<Integer> instructionIds, @Param("mmid") String mmid);
 
+    /**
+     * FGtoWIP (cancel finish) header rows: like {@link #prepareFgInvAdjustmentRequest} but weighed with
+     * fg_reversal_weight, because the cancel has already overwritten actualweight.
+     * Columns: 0-6 same as {@link #prepareFgInvAdjustmentRequest}, 7 coil mm_id, 8 coilnumber, 9 batch_id,
+     * 10 number of packets without a reversal weight
+     */
+    @Query(value = "SELECT DATE_FORMAT(MIN(COALESCE(ins.finished_date, NOW())), '%Y-%m-%d') dt, "
+            + " COALESCE(NULLIF(TRIM(ins.mmid), ''), inw.mm_id) packet_sku, "
+            + " ROUND(SUM(ins.fg_reversal_weight) / 1000, 3) total_mt, "
+            + " (SELECT wh.ware_house_id FROM jsw_warehouse_master wh WHERE wh.party_id = inw.npartyid LIMIT 1) ware_house_id, "
+            + " (SELECT wh.branch_id FROM jsw_warehouse_master wh WHERE wh.party_id = inw.npartyid LIMIT 1) branch_id, "
+            + " MAX(ins.fg_reference_id) fg_reference_id, MIN(ins.instructionid) min_id, "
+            + " inw.mm_id coil_sku, inw.coilnumber, inw.batch_id, "
+            + " SUM(CASE WHEN COALESCE(ins.fg_reversal_weight, 0) <= 0 THEN 1 ELSE 0 END) missing_weight "
+            + " FROM product_instruction ins "
+            + " JOIN product_tblinwardentry inw ON inw.inwardentryid = :inwardId "
+            + " WHERE ins.instructionid IN (:instructionIds) "
+            + " GROUP BY COALESCE(NULLIF(TRIM(ins.mmid), ''), inw.mm_id), inw.npartyid, inw.mm_id, inw.coilnumber, inw.batch_id "
+            + " ORDER BY MIN(ins.instructionid)", nativeQuery = true)
+    List<Object[]> prepareFgReversalRequest(@Param("inwardId") Integer inwardId,
+            @Param("instructionIds") List<Integer> instructionIds);
+
     /** Stores the FG reference + send status on the packets of a cut (like updateZohoSyncRemarks for a DC). */
     @Modifying
     @Transactional
@@ -78,6 +100,12 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
     int updateFgReferenceAndStatus(@Param("instructionIds") List<Integer> instructionIds,
             @Param("fgReferenceId") String fgReferenceId, @Param("fgInvStts") String fgInvStts,
             @Param("fgInvResponse") String fgInvResponse);
+
+    /** FGtoWIP accepted by WMS: the packets are no longer FG, so drop the old FG reference, status and response. */
+    @Modifying
+    @Transactional
+    @Query(value = "UPDATE product_instruction SET fg_reference_id = NULL, fg_inv_stts = NULL, fg_inv_response = NULL WHERE instructionid IN (:instructionIds)", nativeQuery = true)
+    int clearFgReferenceAndStatus(@Param("instructionIds") List<Integer> instructionIds);
 
     @Query(" from Instruction order by instructionId desc")
     public List<Instruction> getAll();
@@ -271,6 +299,18 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
 	/** All packet (instruction) ids already tagged with this FG reference - used to RETRY an FG adjustment. */
 	@Query(value = "SELECT instructionid FROM product_instruction WHERE fg_reference_id = :fgReferenceId ORDER BY instructionid", nativeQuery = true)
 	public List<Integer> findInstructionIdsByFgReferenceId(@Param("fgReferenceId") String fgReferenceId);
+
+	/** All packet (instruction) ids already tagged with this FG reference - used to RETRY an FG adjustment. */
+	@Query(value = "SELECT instructionid FROM product_instruction WHERE fg_inv_stts in ('SUCCESS') and fg_reference_id = :fgReferenceId ORDER BY instructionid", nativeQuery = true)
+	public List<Integer> findInstructionIdsByFgReferenceIdForCancel(@Param("fgReferenceId") String fgReferenceId);
+
+	/** FG reference of each given packet - used to split an FGtoWIP by cut. Columns: 0 instructionid, 1 fg_reference_id */
+	@Query(value = "SELECT instructionid, fg_reference_id FROM product_instruction WHERE fg_inv_stts in ('SUCCESS') and instructionid IN (:instructionIds) ORDER BY instructionid", nativeQuery = true)
+	public List<Object[]> findFgReferenceIdsByInstructionIdsForCancel(@Param("instructionIds") List<Integer> instructionIds);
+
+	/** FG reference of each given packet - used to split an FGtoWIP by cut. Columns: 0 instructionid, 1 fg_reference_id */
+	@Query(value = "SELECT instructionid, fg_reference_id FROM product_instruction WHERE instructionid IN (:instructionIds) ORDER BY instructionid", nativeQuery = true)
+	public List<Object[]> findFgReferenceIdsByInstructionIds(@Param("instructionIds") List<Integer> instructionIds);
 
 	@Query(value = "SELECT count(*) FROM product_instruction WHERE fg_reference_id = :fgReferenceId", nativeQuery = true)
 	public long countByFgReferenceId(@Param("fgReferenceId") String fgReferenceId);

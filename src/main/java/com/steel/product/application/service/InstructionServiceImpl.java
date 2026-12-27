@@ -353,10 +353,19 @@ public class InstructionServiceImpl implements InstructionService {
             }
             instruction.setActualLength(ins.getActualLength());
             instruction.setActualWidth(ins.getActualWidth());
+            boolean isCancelFinish = "FGtoWIP".equalsIgnoreCase(instructionFinishDto.getTaskType());
+            Float finishedWeight = instruction.getActualWeight();
+            if (isCancelFinish) {
+                // keep the finished weight for the FG reversal, the request overwrites it (usually with 0)
+                instruction.setFgReversalWeight(finishedWeight);
+            }
             instruction.setActualWeight(ins.getActualWeight());
             instruction.setAdditionalWeight( ins.getPt() );
           	scrapWeight = scrapWeight + (ins.getPlannedWeight() - ins.getActualWeight());
             instruction.setActualNoOfPieces(ins.getActualNoOfPieces());
+            if (ins.getItemType() != null) {    // keep the saved item type when the request does not send it
+                instruction.setItemType(ins.getItemType());
+            }
             if(ins.getPacketClassificationId()!=null && ins.getPacketClassificationId() >0 ) {
                 PacketClassification packetClassificationEntity=packetClassificationMap.get(ins.getPacketClassificationId());
                 if("WIP".equals(packetClassificationEntity.getClassificationName())) {
@@ -472,10 +481,12 @@ public class InstructionServiceImpl implements InstructionService {
 		} 
         updateCoilStatus(savedInstruction.getInwardId().getInwardEntryId(), instructionFinishDto.getTaskType());
          
-		// Only packets that actually became FG (ready to deliver) in this finish = on cut.
+		// Finish / edit finish: only packets that are FG (ready to deliver) now.
+		// Cancel finish (FGtoWIP): the packets are already back in progress here, so all of them are sent.
 		// No DC exists yet at finish time - the FG call needs only the coil and the packet ids.
+		boolean cancelFinish = "FGtoWIP".equalsIgnoreCase(instructionFinishDto.getTaskType());
 		List<Integer> fgInstructionIds = updatedInstructionList.stream()
-				.filter(i -> i.getStatus() != null && i.getStatus().getStatusId() == readyToDeliverStatusId)
+				.filter(i -> cancelFinish || (i.getStatus() != null && i.getStatus().getStatusId() == readyToDeliverStatusId))
 				.map(Instruction::getInstructionId).collect(Collectors.toList());
 		Integer fgInwardId = inwardEntry != null ? inwardEntry.getInwardEntryId() : null;
 		if (!fgInstructionIds.isEmpty()) {
@@ -483,7 +494,7 @@ public class InstructionServiceImpl implements InstructionService {
 				service.inventoryAdjustmentFG(fgInwardId, fgInstructionIds, instructionFinishDto.getTaskType(), "");
 			} catch (Exception e) {
 				// Never fail the finish; the failure is recorded and retried before the DC is sent.
-				log.error("FG inventory adjustment failed for inwardId " + fgInwardId + ", instructions ", fgInstructionIds, e);
+				log.error("FG inventory adjustment failed for inwardId " + fgInwardId + ", instructions " + fgInstructionIds, e);
 			}
 		}
 		

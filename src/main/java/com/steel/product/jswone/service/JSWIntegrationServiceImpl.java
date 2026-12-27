@@ -3,6 +3,7 @@ package com.steel.product.jswone.service;
 import java.io.File;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1269,10 +1270,9 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 	@Override
 	public InventoryAdjustmentResponse inventoryAdjustmentFG(Integer inwardId, List<Integer> instructionIds, 
 			String taskType, String fgReferenceId) {
-		InventoryAdjustmentResponse response = new InventoryAdjustmentResponse();
-		ResponseEntity<String> res = null;
-		JswoneAuditTrailEntity audit = new JswoneAuditTrailEntity();
-		ObjectMapper mapper = new ObjectMapper();
+		if ("FGtoWIP".equalsIgnoreCase(taskType)) {
+			return reverseInventoryAdjustmentFG(inwardId, instructionIds, taskType, fgReferenceId);
+		}
 
 		List<Integer> ids;
 		if ("RETRY".equalsIgnoreCase(taskType) && fgReferenceId != null && !fgReferenceId.trim().isEmpty()) {
@@ -1283,12 +1283,83 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 					: packetIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
 			log.info("FG inventory adjustment RETRY for fgReferenceId " + fgReferenceId + ", packets " + ids);
 		} else {
-			ids = instructionIds == null ? new ArrayList<>()
-					: instructionIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+			ids = instructionIds == null ? new ArrayList<>() : instructionIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
 		}
+		return sendInventoryAdjustmentFG(inwardId, ids, taskType, fgReferenceId);
+	}
+
+	/**
+	 * FGtoWIP (cancel finish): packets cancelled together may have been finished in different cuts, so the
+	 * API is called once per distinct fgReferenceId, each call carrying only the cancelled packets of that cut.
+	 * Packets without an fgReferenceId were never sent as FG and have nothing to reverse.
+	 * When only an fgReferenceId is given, all packets of that cut that are back in progress are sent.
+	 */
+	private InventoryAdjustmentResponse reverseInventoryAdjustmentFG(Integer inwardId, List<Integer> instructionIds,
+			String taskType, String fgReferenceId) {
+		List<Integer> ids = instructionIds == null ? new ArrayList<>()
+				: instructionIds.stream().filter(Objects::nonNull).distinct().collect(Collectors.toList());
+		String onlyReferenceId = str(fgReferenceId);
+		if (ids.isEmpty() && onlyReferenceId != null) {
+			List<Integer> taggedIds = instructionRepository.findInstructionIdsByFgReferenceIdForCancel(onlyReferenceId);
+			if (!taggedIds.isEmpty()) {
+				ids = instructionRepository.findAllByInstructionIdInAndStatus(taggedIds, 2).stream()
+						.map(i -> i.getInstructionId()).collect(Collectors.toList());
+			}
+		}
+
+		Map<String, List<Integer>> idsByReference = new LinkedHashMap<>();
+		if (!ids.isEmpty()) {
+			for (Object[] row : instructionRepository.findFgReferenceIdsByInstructionIdsForCancel(ids)) {
+				String reference = str(row[1]);
+				if (reference != null && (onlyReferenceId == null || onlyReferenceId.equals(reference))) {
+					idsByReference.computeIfAbsent(reference, k -> new ArrayList<>()).add(((Number) row[0]).intValue());
+				}
+			}
+		}
+		log.info("FG inventory adjustment FGtoWIP for inwardId " + inwardId + ", packets by fgReferenceId " + idsByReference);
+
+		InventoryAdjustmentResponse result = new InventoryAdjustmentResponse();
+		if (idsByReference.isEmpty()) {
+			result.setCode("NO_PACKETS");
+			result.setMessage("No packets with an fgReferenceId to move from FG to WIP (inwardId " + inwardId + ")");
+			return result;
+		}
+
+		// One failing cut must not stop the others; the result is "0" only when every call succeeded.
+		result.setCode("0");
+		List<String> messages = new ArrayList<>();
+		for (Map.Entry<String, List<Integer>> cut : idsByReference.entrySet()) {
+			InventoryAdjustmentResponse cutResponse;
+			try {
+				cutResponse = sendInventoryAdjustmentFG(inwardId, cut.getValue(), taskType, cut.getKey());
+			} catch (Exception e) {
+				log.error("FG inventory adjustment FGtoWIP " + cut.getKey() + " failed", e);
+				cutResponse = new InventoryAdjustmentResponse();
+				cutResponse.setCode("FG_ERROR");
+				cutResponse.setMessage("Inventory adjustment FG not sent: " + e.getMessage());
+			}
+			if ("0".equals(result.getCode()) && !"0".equals(cutResponse.getCode())) {
+				result.setCode(cutResponse.getCode() != null ? cutResponse.getCode() : "FG_ERROR");
+			}
+			messages.add(cut.getKey() + ": " + cutResponse.getMessage());
+		}
+		result.setMessage(String.join("; ", messages));
+		return result;
+	}
+
+	/** Sends one FG inventory adjustment (one cut = one fgReferenceId) and records the outcome on its packets. */
+	private InventoryAdjustmentResponse sendInventoryAdjustmentFG(Integer inwardId, List<Integer> ids,
+			String taskType, String fgReferenceId) {
+		InventoryAdjustmentResponse response = new InventoryAdjustmentResponse();
+		ResponseEntity<String> res = null;
+		JswoneAuditTrailEntity audit = new JswoneAuditTrailEntity();
+		ObjectMapper mapper = new ObjectMapper();
+
 		log.info("FG inventory adjustment for inwardId " + inwardId + ", instructionIds " + ids);
+		boolean cancelFinish = "FGtoWIP".equalsIgnoreCase(taskType);
 		List<Object[]> fgDetails = (inwardId == null || ids.isEmpty()) ? new ArrayList<>()
-				: instructionRepository.prepareFgInvAdjustmentRequest(inwardId, ids);
+				: cancelFinish ? instructionRepository.prepareFgReversalRequest(inwardId, ids)
+						: instructionRepository.prepareFgInvAdjustmentRequest(inwardId, ids);
 
 		// Header rows (one per toSku) - like prepareInvAdjustmentRequest for a DC
 		if (fgDetails.isEmpty()) {
@@ -1315,6 +1386,12 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 				audit.setStatusCode("FG_INVALID");
 				response.setCode("FG_INVALID");
 				response.setMessage("FG adjustment not sent: missing SKU or warehouse/branch mapping for the coil");
+				audit.setDestinationResponse(response.getMessage());
+			} else if (cancelFinish && fgDetails.stream().anyMatch(r -> isReversalWeightMissing(r))) {
+				// a zero or partial weight would be accepted by WMS without reversing the stock
+				audit.setStatusCode("FG_NO_WEIGHT");
+				response.setCode("FG_NO_WEIGHT");
+				response.setMessage("FG adjustment not sent: finished weight not available for the cancelled packets");
 				audit.setDestinationResponse(response.getMessage());
 			} else {
 				HttpEntity<String> extRequest = new HttpEntity<>(inventoryAdjustmentReq, headers);
@@ -1380,8 +1457,14 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 			// Store the reference on every packet of the cut so the WMS callback (invadj-status) can update
 			// them by fgReferenceId; fg_inv_stts is SENT/FAILED here and overwritten by the callback status.
 			// fg_inv_response keeps the full WMS response body (or the error body/message when the call failed).
-			instructionRepository.updateFgReferenceAndStatus(ids, fgReferenceId, fgInvStts,
-					audit.getDestinationResponse());
+			if (cancelFinish && "SENT".equals(fgInvStts)) {
+				// FGtoWIP accepted: packets are WIP again, the old FG reference stays only in the audit trail.
+				// A failed reversal keeps its reference, as the stock is still FG in WMS.
+				instructionRepository.clearFgReferenceAndStatus(ids);
+			} else {
+				instructionRepository.updateFgReferenceAndStatus(ids, fgReferenceId, fgInvStts,
+						audit.getDestinationResponse());
+			}
 		} catch (Exception ex) {
 			log.error("Could not update FG reference/status for instructions " + ids, ex);
 		}
@@ -1393,6 +1476,12 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 		jswoneAuditTrailRepository.save(audit);
 		log.info("FG inventory adjustment " + fgReferenceId + " " + fgInvStts + " for instructions " + ids);
 		return response;
+	}
+
+	/** FGtoWIP header row (see prepareFgReversalRequest): no total weight, or some packets without a weight. */
+	private static boolean isReversalWeightMissing(Object[] row) {
+		return row[2] == null || new BigDecimal(String.valueOf(row[2])).signum() <= 0
+				|| new BigDecimal(String.valueOf(row[10])).signum() > 0;
 	}
 
 	private static String str(Object o) {
@@ -1419,14 +1508,16 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 	 * fromSkus (negative quantity) from a second query per toSku. Weights in MT.
 	 * <ul>
 	 * <li>WIPtoFG (default, also when taskType is null): fromSku = coil SKU (product_tblinwardentry.mm_id)</li>
-	 * <li>FGtoWIP / FGtoFG: fromSku = packet SKU (product_instruction.mmid), like toSku</li>
+	 * <li>FGtoWIP: WIPtoFG with the SKUs interchanged - fromSku = packet SKU, toSku = coil SKU</li>
+	 * <li>FGtoFG: fromSku = packet SKU (product_instruction.mmid), like toSku</li>
 	 * </ul>
 	 */
 	private FG_InventoryAdjustmentMainRequest prepareFgInvAdjustmentRequest(Integer inwardId, List<Integer> ids,
 			List<Object[]> fgDetails, String fgReferenceId, String taskType) {
 
 		FG_InventoryAdjustmentMainRequest req = new FG_InventoryAdjustmentMainRequest();
-		boolean fromSkuFromInstruction = "FGtoWIP".equalsIgnoreCase(taskType) || "FGtoFG".equalsIgnoreCase(taskType);
+		boolean fromSkuFromInstruction = "FGtoFG".equalsIgnoreCase(taskType);
+		boolean interchangeSkus = "FGtoWIP".equalsIgnoreCase(taskType);
 
 		for (Object[] result : fgDetails) {
 			FG_InventoryAdjustmentMainRequest.LineItem lineitem = new FG_InventoryAdjustmentMainRequest.LineItem();
@@ -1452,14 +1543,21 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 			toSku.setUom("MT");
 			lineitem.setToSku(toSku);
 
-			List<Object[]> fromSkuDetails = fromSkuFromInstruction
-					? instructionRepository.prepareFgInvAdjustmentFromInstruction(inwardId, ids, mmid)
+			// FGtoWIP: the header row already holds the coil SKU/batch and the finished weight
+			List<Object[]> fromSkuDetails = interchangeSkus
+					? Collections.<Object[]>singletonList(new Object[] { result[2], result[7], result[8], result[9] })
+					: fromSkuFromInstruction ? instructionRepository.prepareFgInvAdjustmentFromInstruction(inwardId, ids, mmid)
 					: instructionRepository.prepareFgInvAdjustmentFrom(inwardId, ids, mmid);
 			for (Object[] resultfrom : fromSkuDetails) {
 				BigDecimal totalWeight1 = (resultfrom[0] == null ? BigDecimal.ZERO : new BigDecimal(String.valueOf(resultfrom[0])));
 				String mmid1 = str(resultfrom[1]);
 				String coilNumber = str(resultfrom[2]);
 				String batchId = str(resultfrom[3]);
+				if (interchangeSkus) {
+					// one coil per request, so there is a single from row: packet SKU goes out, coil SKU comes back
+					toSku.setSkuId(mmid1);
+					mmid1 = mmid;
+				}
 
 				FG_InventoryAdjustmentMainRequest.FromSku fromSku = new FG_InventoryAdjustmentMainRequest.FromSku();
 				fromSku.setSkuId(mmid1);
