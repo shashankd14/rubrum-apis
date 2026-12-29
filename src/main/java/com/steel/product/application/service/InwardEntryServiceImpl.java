@@ -701,6 +701,11 @@ public class InwardEntryServiceImpl implements InwardEntryService {
 	}
 
 	@Override
+	public List<InwardEntry> partyWiseListByInwardId(List<Integer> inwardList) {
+		return inwdEntryRepo.listPartyWiseInwards(inwardList);
+	}
+
+	@Override
 	public List<Object[]> wipListNewQuery(List<Integer> inwardIdList) {
 		List<Object[]> packetsList = inwdEntryRepo.wipListNewQuery(inwardIdList);
 		return packetsList;

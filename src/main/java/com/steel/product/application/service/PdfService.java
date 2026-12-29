@@ -266,11 +266,11 @@ public class PdfService {
     }
 
     private String loadAndFillTemplate(Context context, Integer processId) {
-        if (processId != null && processId == 1) {
+        if (processId != null && ( processId == 1 || processId == 9 || processId == 10 )) {
             return templateEngine.process("Cutting-slip", context);
         } else if (processId != null && processId == 2) {
             return templateEngine.process("Slitting-slip", context);
-        } else if (processId != null && processId == 3) {
+        } else if (processId != null && (processId == 3 || processId == 11)) {
             return templateEngine.process("SlitAndCut-slip", context);
         } else {
             return templateEngine.process("Inward",context);

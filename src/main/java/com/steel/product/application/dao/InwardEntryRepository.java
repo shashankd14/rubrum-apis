@@ -283,6 +283,19 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	@Query("select inw from InwardEntry inw where inw.inwardEntryId in ( :inwardEntryIds) ORDER BY FIELD(inw.inwardEntryId, :inwardEntryIds)")
 	List<InwardEntry> listAllInwards(@Param("inwardEntryIds") List<Integer> soIDsList);
 
+	/*
+	 * Used by /partywiselist only.
+	 * Inwards in the given order, with instructions loaded without the packets that were slit/cut further
+	 * (groupid referenced as parentgroupid by another packet of the inward). Inwards without packets are kept.
+	 * The instructions collection is partial, so use the result for reading only.
+	 */
+	@QueryHints(@QueryHint(name = HINT_PASS_DISTINCT_THROUGH, value = "false"))
+	@Query("select distinct inw from InwardEntry inw left join fetch inw.instructions child"
+			+ " where inw.inwardEntryId in ( :inwardEntryIds)"
+			+ " and not exists (select 1 from Instruction inss where inss.inwardId = inw and inss.parentGroupId = child.groupId)"
+			+ " ORDER BY FIELD(inw.inwardEntryId, :inwardEntryIds)")
+	List<InwardEntry> listPartyWiseInwards(@Param("inwardEntryIds") List<Integer> inwardEntryIds);
+
 	@Query(value = "select instructionid, inwardentryid, coilnumber, customerbatchid, coilage, partyname,inwardstatus, material, gradename, subgradename, mm_id, flength, fthickness, fwidth, fpresent,grossweight, "
 			+ " actuallength, actualnoofpieces, actualweight, actualwidth, createdon, instructiondate, plannedlength, "
 			+ " plannednoofpieces, plannedweight, plannedwidth, additional_weight, classification_tag, "

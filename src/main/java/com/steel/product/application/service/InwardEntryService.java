@@ -70,6 +70,8 @@ public interface InwardEntryService {
 
 	List<InwardEntry> locationWiseListByInwardId(List<Integer> inwardList);
 
+	List<InwardEntry> partyWiseListByInwardId(List<Integer> inwardList);
+
 	List<Object[]> wipListNewQuery(List<Integer> inwardIdList);
 
 	List<Object[]> wipListNewQueryWithPlanId(String searchText);
