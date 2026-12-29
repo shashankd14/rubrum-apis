@@ -1308,13 +1308,13 @@ public class InstructionServiceImpl implements InstructionService {
             }
         }
         // cannot use more scrap than the coil has (it would add weight that does not exist)
-        if ("Y".equals(isScrapWeightUsed) && scrapWeight < -0.001f) {
+       /*if ("Y".equals(isScrapWeightUsed) && scrapWeight < -0.001f) {
             LOGGER.error("scrap weight used exceeds coil scrap weight by " + (-scrapWeight));
             Map<String, Object> body = failureBody("SCRAP_WEIGHT_EXCEEDED", "Scrap weight used is more than the scrap weight available on the coil");
             body.put("scrapAvailable", inwardEntry.getScrapWeight() != null ? inwardEntry.getScrapWeight() : 0f);
             body.put("scrapShort", -scrapWeight);
             return rollbackAndRespond(body, HttpStatus.BAD_REQUEST);
-        }
+        }*/
 
         LOGGER.info("incomingLength -- " + incomingLength + ", incomingWeight ==  " + incomingWeight + ", existingWeight ==  " + existingWeight);
         if (fromGroup) {
