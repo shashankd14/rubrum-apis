@@ -497,6 +497,7 @@ public class SalesOrderServiceJswImpl implements SalesOrderJswService {
 		try {
 			// ----------------------- AUDIT INIT -----------------------
 			audit.setProcessType("SO_POST");
+			audit.setRequestUrl("/api/salesorder/post");
 			audit.setCreatedOn(new Date());
 
 			String rfNumber = null;
@@ -509,8 +510,9 @@ public class SalesOrderServiceJswImpl implements SalesOrderJswService {
 			// ----------------------- Validate Mandatory Fields -----------------------
 			String missingField = validateExternalRequest(req);
 			if (missingField != null) {
-				return new ResponseEntity<>("{\"code\":\"failure\", \"message\": \"" + missingField + " is required\"}",
+				finalResponse = new ResponseEntity<>("{\"code\":\"failure\", \"message\": \"" + missingField + " is required\"}",
 						HttpStatus.BAD_REQUEST);
+				return finalResponse;
 			}
 
 			// ----------------------- Extract Header Fields -----------------------
