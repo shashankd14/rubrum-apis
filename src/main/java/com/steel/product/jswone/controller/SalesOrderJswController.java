@@ -635,9 +635,9 @@ public class SalesOrderJswController {
 
 		JswoneAuditTrailEntity audit = new JswoneAuditTrailEntity();
 		try {
-			audit.setProcessType("SO_POST");
 			audit.setCreatedOn(new Date());
-			audit.setRequestUrl(request.getRequestURI());
+			audit.setProcessType("SO_POST");
+			audit.setRequestUrl("/salesorder/post");
 			audit.setRequestObj(rawBody);
 			audit.setStatusCode("400");
 
