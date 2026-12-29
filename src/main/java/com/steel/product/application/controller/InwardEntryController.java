@@ -349,7 +349,7 @@ public class InwardEntryController {
 				matDescMap.put((result[12] != null ? (String) result[12] : null), (result[13] != null ? (String) result[13] : null));
 			}
 			//log.info("In InwardEntryController.partywiselist === " + matDescMap);
-			List<InwardEntry> pageResult = inwdEntrySvc.locationWiseListByInwardId(inwardIdList);
+			List<InwardEntry> pageResult = inwdEntrySvc.partyWiseListByInwardId(inwardIdList);
 			List<InwardEntryResponseDto> inwardList = pageResult.stream().map(inw -> InwardEntry.valueOfResponsePartyWise(inw, matDescMap, userMap)).collect(Collectors.toList());
 			response.put("content", inwardList);
 			response.put("currentPage", packetsList1.getNumber());
