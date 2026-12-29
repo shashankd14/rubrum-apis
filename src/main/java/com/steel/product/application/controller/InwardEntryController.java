@@ -531,7 +531,7 @@ public class InwardEntryController {
 		}
 	}
 
-	@GetMapping({ "/getByCoilId/{coilNumber}" })
+	/*@GetMapping({ "/getByCoilId/{coilNumber}" })
 	public ResponseEntity<Object> getById(@PathVariable String coilNumber) {
 		try {
 			InwardEntry entry = this.inwdEntrySvc.getByCoilNumber(coilNumber.replace("\n", ""));
@@ -550,15 +550,23 @@ public class InwardEntryController {
 			e.printStackTrace();
 			return new ResponseEntity<Object>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
 		}
-	}
+	}*/
 	
 	@PostMapping({ "/getByCoilNo" })
 	public ResponseEntity<Object> getById(@RequestBody InwardDto req) {
 		try {
-			InwardEntry entry = this.inwdEntrySvc.getByCoilNumber(req.getCoilNumber());
+			InwardEntry entry = this.inwdEntrySvc.getByCoilNumber(req.getCoilNumber().replace("\n", ""));
 			if (entry == null)
 				throw new RuntimeException("Entry coilNumber id not found - " + req.getCoilNumber());
-			return new ResponseEntity<Object>(InwardEntry.valueOfResponse(entry), HttpStatus.OK);
+			InwardEntryResponseDto response = InwardEntry.valueOfResponse(entry);
+			MaterialMasterJswEntity material = materialService.getMaterialByMmId(entry.getMmId());
+			if (material != null && material.getLeafcategoryId() != null) {
+				response.setDiameter(material.getDiameter());
+				response.setoDiameter( material.getODiameter());
+				response.setLeafcategoryId(material.getLeafcategoryId());
+				response.setLeafcategoryName(materialService.getLeafCategoryMap().get(material.getLeafcategoryId()));
+			}
+			return new ResponseEntity<Object>(response, HttpStatus.OK);
 		} catch (Exception e) {
 			e.printStackTrace();
 			return new ResponseEntity<Object>(e.getMessage(), HttpStatus.INTERNAL_SERVER_ERROR);
