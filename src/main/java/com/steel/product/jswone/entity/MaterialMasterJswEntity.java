@@ -51,7 +51,7 @@ public class MaterialMasterJswEntity {
 	private Integer brandId;
 
 	@Column(name = "diameter")
-	private String diameter;
+	private BigDecimal diameter;
 
 	@Column(name = "thickness")
 	private BigDecimal thickness;

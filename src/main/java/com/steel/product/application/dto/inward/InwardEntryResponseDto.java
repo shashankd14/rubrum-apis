@@ -105,6 +105,8 @@ public class InwardEntryResponseDto {
 
 	private String leafcategoryName;
 
+	private BigDecimal diameter;
+
 	private BigDecimal oDiameter;
 
 	private Integer noofpieces;
@@ -545,7 +547,7 @@ public class InwardEntryResponseDto {
 
 	public void setLeafcategoryName(String leafcategoryName) {
 		this.leafcategoryName = leafcategoryName;
-	}
+	} 
 
 	public BigDecimal getoDiameter() {
 		return oDiameter;
@@ -561,6 +563,14 @@ public class InwardEntryResponseDto {
 
 	public void setNoofpieces(Integer noofpieces) {
 		this.noofpieces = noofpieces;
+	}
+
+	public BigDecimal getDiameter() {
+		return diameter;
+	}
+
+	public void setDiameter(BigDecimal diameter) {
+		this.diameter = diameter;
 	}
 	
 	
