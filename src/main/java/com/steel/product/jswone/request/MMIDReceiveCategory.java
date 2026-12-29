@@ -15,5 +15,6 @@ public class MMIDReceiveCategory {
 	private String sub_category;
 	private String leaf_category;
 	private String master_category;
+	private String child_category;
 
 }

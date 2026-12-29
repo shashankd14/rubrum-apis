@@ -265,6 +265,19 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 		}
 	}
 
+	/** Optional MMID sizes can arrive as "-" or other text: store 0 instead of failing the whole request. */
+	private static BigDecimal mmidDecimal(String field, String value) {
+		if (value == null || value.trim().isEmpty()) {
+			return BigDecimal.ZERO;
+		}
+		try {
+			return new BigDecimal(value.trim());
+		} catch (NumberFormatException e) {
+			log.info("MMID " + field + " is not a number, saving 0: " + value);
+			return BigDecimal.ZERO;
+		}
+	}
+
 	@Override
 	@Transactional
 	public ResponseEntity<Object> mmidreceive(MMIDReceiveMainRequest request) {
@@ -309,9 +322,15 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 				dummy.setHsn(request.getData().getVariant().getHsn());
 				dummy.setVariantKey(request.getData().getVariant().getVariant_key());
 				dummy.setTax(request.getData().getVariant().getTax());
+				dummy.setSurfacetype(request.getData().getProduct().getSurface_condition());
+				dummy.setDiameter(request.getData().getVariant().getDiameter());
+				dummy.setODiameter(request.getData().getVariant().getOutside_diameter());
+				dummy.setNb(request.getData().getVariant().getNominal_bore());
+				dummy.setSpangletype(request.getData().getVariant().getSpangle_type());
+				dummy.setColour(request.getData().getVariant().getColour());
 				MaterialMasterFileDataEntity sourceEntity = new MaterialMasterFileDataEntity();
 				BeanUtils.copyProperties(dummy, sourceEntity);
-				sourceEntity.setFilename("Zoho_Integration");
+				sourceEntity.setFilename("mmidreceive API");
 				sourceEntity.setCreatedOn(new Date());
 				sourceEntity.setMmidStatus(request.getData().getVariant().getStatus());
 
@@ -344,16 +363,11 @@ public class JSWIntegrationServiceImpl implements JSWIntegrationService {
 				} else {
 					destEntity.setThickness(BigDecimal.ZERO);
 				}
-				if (sourceEntity.getODiameter() != null && sourceEntity.getODiameter().length() > 0) {
-					destEntity.setODiameter(new BigDecimal(sourceEntity.getODiameter()));
-				} else {
-					destEntity.setODiameter(BigDecimal.ZERO);
-				}
-				if (sourceEntity.getNb() != null && sourceEntity.getNb().length() > 0) {
-					destEntity.setNb(new BigDecimal(sourceEntity.getNb()));
-				} else {
-					destEntity.setNb(BigDecimal.ZERO);
-				}
+				destEntity.setDiameter(mmidDecimal("diameter", sourceEntity.getDiameter()));
+				destEntity.setODiameter(mmidDecimal("outside_diameter", sourceEntity.getODiameter()));
+				// property names differ (spangletype / spangleType), so copyProperties skips it
+				destEntity.setSpangleType(sourceEntity.getSpangletype());
+				destEntity.setNb(mmidDecimal("nominal_bore", sourceEntity.getNb()));
 				if (sourceEntity.getIDiameter() != null && sourceEntity.getIDiameter().length() > 0) {
 					destEntity.setIDiameter(new BigDecimal(sourceEntity.getIDiameter()));
 				} else {
