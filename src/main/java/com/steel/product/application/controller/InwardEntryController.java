@@ -149,19 +149,15 @@ public class InwardEntryController {
 			}
 			inwardEntry.setNoofpieces( inwarddto.getNoofpieces());
 			
-			if (inwarddto.getPresentWeight() <= 0) {
-				log.error("inwarddto.getPresentWeight() is invalid");
+			if (inwarddto.getfQuantity() <= 0) {
+				log.error("inwarddto.getfQuantity() is invalid");
 				return new ResponseEntity<Object>("Invalid present weight entered.", headers, HttpStatus.BAD_REQUEST);
 			}
 			inwardEntry.setCoilNumber(inwarddto.getCoilNumber());
 			inwardEntry.setBatchNumber(inwarddto.getBatchNumber());
 			inwardEntry.setInwardType(inwarddto.getInwardType());
 			inwardEntry.setdReceivedDate(Timestamp.valueOf(inwarddto.getInwardDate()));
-			if (inwarddto.getPresentWeight() <= 0) {
-				log.info("Invalid present weight entered.");
-				return new ResponseEntity<Object>("Invalid present weight entered.", headers, HttpStatus.BAD_REQUEST);
-			}
-			inwardEntry.setInStockWeight(inwarddto.getPresentWeight());
+			inwardEntry.setInStockWeight(inwarddto.getfQuantity());
 
 			if (inwarddto.getBillDate() != null)
 				inwardEntry.setdBillDate(Timestamp.valueOf(inwarddto.getBillDate()));
@@ -181,7 +177,7 @@ public class InwardEntryController {
 			inwardEntry.setfThickness(inwarddto.getThickness());
 			inwardEntry.setfLength(inwarddto.getLength());
 			inwardEntry.setAvailableLength(inwarddto.getLength());
-			inwardEntry.setfQuantity(inwarddto.getPresentWeight());
+			inwardEntry.setfQuantity(inwarddto.getfQuantity());
 			inwardEntry.setGrossWeight(inwarddto.getGrossWeight());
 			if("Coil".equals(inwarddto.getInwardType())) {
 				inwardEntry.setStatus(this.statusService.getStatusById(1));
@@ -190,7 +186,7 @@ public class InwardEntryController {
 			}
 			inwardEntry.setvProcess(inwarddto.getProcess());
 			inwardEntry.setTdcNo(inwarddto.getTdcNo());
-			inwardEntry.setFpresent(inwarddto.getPresentWeight());
+			inwardEntry.setFpresent(inwarddto.getfQuantity());
 			inwardEntry.setValueOfGoods(inwarddto.getValueOfGoods());
 
 			inwardEntry.setBilledweight(0);
@@ -269,10 +265,10 @@ public class InwardEntryController {
 			
 			if(inwarddto.getStatusId() == 1) {
 				inwardEntry.setfWidth(inwarddto.getWidth());
-				inwardEntry.setfQuantity(inwarddto.getPresentWeight());
+				inwardEntry.setfQuantity(inwarddto.getfQuantity());
 				inwardEntry.setGrossWeight(inwarddto.getGrossWeight());
 				inwardEntry.setfThickness(inwarddto.getThickness());
-				inwardEntry.setFpresent(inwarddto.getPresentWeight());
+				inwardEntry.setFpresent(inwarddto.getfQuantity());
 				inwardEntry.setfLength(inwarddto.getLength());
 			}
 			

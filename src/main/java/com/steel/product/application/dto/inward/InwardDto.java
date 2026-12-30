@@ -59,7 +59,7 @@ public class InwardDto {
 
 	private String tdcNo;
 
-	private float presentWeight;
+	private float fQuantity;
 
 	//@NotNull(message = "ValueOfGoods is mandatory")
 	//@DecimalMin(value = "0.0", inclusive = false, message = "Value Of Goods must be greater than 0")
@@ -197,13 +197,18 @@ public class InwardDto {
 	public void setProcess(String process) {
 		this.process = process;
 	}
+ 
 
-	public float getPresentWeight() {
-		return this.presentWeight;
+	public float getfQuantity() {
+		return fQuantity;
 	}
 
-	public void setPresentWeight(float presentWeight) {
-		this.presentWeight = presentWeight;
+	public void setfQuantity(float fQuantity) {
+		this.fQuantity = fQuantity;
+	}
+
+	public void setValueOfGoods(Float valueOfGoods) {
+		this.valueOfGoods = valueOfGoods;
 	}
 
 	public int getMaterialGradeId() {
