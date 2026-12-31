@@ -1143,6 +1143,50 @@
 	
 		
 		CREATE OR REPLACE VIEW `outward_report_vw` AS
+		SELECT
+		    MIN(ins.instructionid)                              AS id,              -- unique per row; replaces ROW_NUMBER()
+		    dc.deliveryid                                       AS aspendcno,
+		    tag.tag_name                                        AS customername,
+		    ins.remarks                                         AS sapinvoiceno,
+		    DATE_FORMAT(dc.createdon, '%d-%m-%Y')               AS sapinvoicedate,
+		    ANY_VALUE(CONCAT(inw.fthickness, ' * ', ins.actualwidth, ' * ',
+		        CASE WHEN LENGTH(IFNULL(ins.actuallength, ins.plannedlength)) >= 6 THEN 'COIL'
+		             ELSE IFNULL(ins.actuallength, ins.plannedlength) END)) AS materialdesc,
+		    pp.processname                                      AS processname,
+		    inw.tdc_no                                          AS tdc_no,
+		    ANY_VALUE(grade.gradename)                          AS material_grade,
+		    ANY_VALUE(descr.vdescription)                       AS material_desc,
+		    MONTH(dc.createdon)                                 AS mnth,
+		    dc.vehicleno                                        AS vehicleno,
+		    YEAR(dc.createdon)                                  AS yer,
+		    inw.npartyid                                        AS party_id,
+		    CASE WHEN inw.delivery_id > 0 THEN 1 ELSE 0 END     AS from_stock_transfer,
+		    ROUND(SUM(ROUND(CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.actualWeight')), 'null'), 0) AS DECIMAL(15,3)) / 1000, 3)), 3) AS qty,
+		    ANY_VALUE(CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.rate')), 'null'), 0) AS DECIMAL(15,2))) AS rate,
+		    SUM(CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.totalPrice')), 'null'), 0) AS DECIMAL(15,2))) AS Subtotal,
+		    ROUND(SUM(CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.totalPrice')), 'null'), 0) AS DECIMAL(15,2))), 2) AS totalprice,
+		    ROUND(SUM(CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.totalPrice')), 'null'), 0) AS DECIMAL(15,2))) * 0.09, 2) AS cgst,
+		    ROUND(SUM(CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.totalPrice')), 'null'), 0) AS DECIMAL(15,2))) * 0.09, 2) AS sgst,
+		    ROUND(SUM(CAST(COALESCE(NULLIF(JSON_UNQUOTE(JSON_EXTRACT(ins.price_details, '$.totalPrice')), 'null'), 0) AS DECIMAL(15,2))) * 1.18, 2) AS gross_total
+		FROM product_instruction ins
+		INNER JOIN product_tblinwardentry inw        ON inw.inwardentryid = ins.inwardid
+		INNER JOIN product_tbl_delivery_details dc   ON dc.deliveryid = ins.deliveryid
+		LEFT JOIN product_process pp                 ON pp.processid = ins.processid
+		LEFT JOIN product_enduser_tags tag           ON tag.tag_id = ins.enduser_tag_id
+		LEFT JOIN product_material_grades grade      ON grade.gradeid = inw.materialgradeid
+		LEFT JOIN product_tblmatdescription descr    ON descr.nmatid = inw.nmatid
+		WHERE ins.isdeleted = 0
+		  AND NOT EXISTS (SELECT 1 FROM product_instruction inss
+		                  WHERE inss.inwardid = ins.inwardid
+		                    AND inss.parentgroupid = ins.groupid
+		                    AND inss.status != 4)
+		GROUP BY dc.deliveryid, ins.processid, ins.remarks, DATE_FORMAT(dc.createdon, '%d-%m-%Y'), inw.tdc_no, dc.vehicleno,
+		         MONTH(dc.createdon), YEAR(dc.createdon), inw.npartyid, pp.processname, tag.tag_name,
+		         CASE WHEN inw.delivery_id > 0 THEN 1 ELSE 0 END
+		ORDER BY aspendcno, rate;
+
+		-- Backup: outward_report_vw before the 31-Dec-2026 tuning
+		CREATE OR REPLACE VIEW `outward_report_vw_bkp_31dec2026` AS
 		SELECT 	row_number() OVER (ORDER BY aspendcno, rate )  AS `id`,	 
 		 aspendcno, customername,sapinvoiceno, sapinvoicedate, materialdesc,processname, 
 		  tdc_no, 

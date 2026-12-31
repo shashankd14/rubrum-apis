@@ -1,7 +1,7 @@
 package com.steel.product.application.service;
 
 import java.io.File;
-import java.io.FileOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -29,8 +29,7 @@ import org.apache.poi.xssf.usermodel.XSSFFont;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.env.Environment;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
 
@@ -86,7 +85,6 @@ public class ReportsServiceImpl implements ReportsService {
     @Autowired RMReportViewRepository                        rmReportViewRepository;
     @Autowired StockSummaryReportViewRepository              stockSummaryReportViewRepository;
     @Autowired ProcessingReportViewRepository                processingRepository;
-    @Autowired Environment                                   env;
 
     @Value("#{'${stock.report.headers}'.split(',')}")
     private List<String> stockReportHeaders;
@@ -258,8 +256,7 @@ public class ReportsServiceImpl implements ReportsService {
     }
 
     /**
-     * Writes workbook to disk, attaches to email when hasData=true,
-     * schedules file deletion on JVM exit.
+     * Attaches the workbook (from memory) to the email when hasData=true.
      * Workbook is closed by the try-with-resources in the caller.
      *
      * @return true  = no data, no attachment
@@ -269,18 +266,14 @@ public class ReportsServiceImpl implements ReportsService {
                                    String            fileName,
                                    boolean           hasData,
                                    MimeMessageHelper helper) throws Exception {
-        String baseDir = env.getProperty("email.folderpath") + File.separator;
-        new File(baseDir).mkdirs();
-        File fullPath = new File(baseDir, fileName);
-
-        try (FileOutputStream out = new FileOutputStream(fullPath)) {
-            wb.write(out);
-        }
-
+        // Kept in memory, not in a shared folder: the file name is the same for every party and the
+        // attachment is only read when the mail is sent, so with parallel mails one party could
+        // receive another party's report.
         if (hasData) {
-            helper.addAttachment(fileName, new FileSystemResource(fullPath));
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            wb.write(out);
+            helper.addAttachment(fileName, new ByteArrayResource(out.toByteArray()));
         }
-        fullPath.deleteOnExit();
         return !hasData;
     }
 

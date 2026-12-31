@@ -345,17 +345,20 @@ public class InstructionServiceImpl implements InstructionService {
         Long partDetailsId = null;
         HttpHeaders headers = new HttpHeaders();
 		headers.set("Content-Type", "application/json");
-		
-        if("WIPtoFG".equalsIgnoreCase(instructionFinishDto.getTaskType())) {    // WIPtoFG
-        	statusId = inProgressStatusId;
-        	currentStatus= readyToDeliverStatus;
-        } else if("FGtoWIP".equalsIgnoreCase(instructionFinishDto.getTaskType())) {    // FGtoWIP   .... cancel finish
-        	statusId = readyToDeliverStatusId;
-        	currentStatus = inProgressStatus;
-        } else {             // FGtoFG   .... edit finish
-        	statusId = readyToDeliverStatusId;
-        	currentStatus = readyToDeliverStatus;
-        }
+
+		if ("WIPtoFG".equalsIgnoreCase(instructionFinishDto.getTaskType())) { // WIPtoFG
+			statusId = inProgressStatusId;
+			currentStatus = readyToDeliverStatus;
+		} else if ("WIPtoWIP".equalsIgnoreCase(instructionFinishDto.getTaskType())) { // WIPtoFG
+			statusId = inProgressStatusId;
+			currentStatus = inProgressStatus;
+		} else if ("FGtoWIP".equalsIgnoreCase(instructionFinishDto.getTaskType())) { // FGtoWIP .... cancel finish
+			statusId = readyToDeliverStatusId;
+			currentStatus = inProgressStatus;
+		} else { // FGtoFG .... edit finish
+			statusId = readyToDeliverStatusId;
+			currentStatus = readyToDeliverStatus;
+		}
 		// Validate the request BEFORE any entity is modified: returning a ResponseEntity after
 		// entities were changed would still commit those changes (dirty checking).
 		if (InstructionRequestDtos == null || InstructionRequestDtos.isEmpty()) {
@@ -1541,9 +1544,13 @@ public class InstructionServiceImpl implements InstructionService {
 						parentPacketIds.add(slit.getInstructionId());
 					}
 				}
-				BigDecimal plannedWeight = toBigDecimal(dto.getPlannedWeight());
-				if (plannedWeight != null) {
-					totalPacketWeight = totalPacketWeight.add(plannedWeight);
+				// same rule as findPacketsForPositiveTolerence: actual weight if above 0, else planned
+				BigDecimal newWeight = toBigDecimal(dto.getActualWeight());
+				if (newWeight == null || newWeight.signum() <= 0) {
+					newWeight = toBigDecimal(dto.getPlannedWeight());
+				}
+				if (newWeight != null) {
+					totalPacketWeight = totalPacketWeight.add(newWeight);
 				}
 			}
 		}
@@ -1625,21 +1632,19 @@ public class InstructionServiceImpl implements InstructionService {
 
 		List<Object[]> results = instructionRepository.findPacketsForPositiveTolerence(inwardEntryId);
 		BigDecimal totalPacketWeight = BigDecimal.ZERO;
-		BigDecimal totalPacketWeightOld  = BigDecimal.ZERO;
 		BigDecimal totalCoilWeight = BigDecimal.ZERO;
 
 		for (Object[] row : results) {
-			BigDecimal weight = BigDecimal.ZERO; 
 			Integer instructionId = (Integer) row[1];
 			BigDecimal rowWeight = (BigDecimal) row[2];
 			BigDecimal coilWeight = (BigDecimal) row[3];
-			totalPacketWeightOld = totalPacketWeightOld.add(rowWeight);
-			// Prefer the actual weight supplied in the request, if this packet is in it
-			weight = actualWeightByInstruction.getOrDefault(instructionId, rowWeight);
-			if (weight == null) {
-				weight = BigDecimal.ZERO; // guard against null packet weight
+			if (actualWeightByInstruction.containsKey(instructionId)) {
+				// packet in this request: add the NEW weight from the request, not the saved one
+				totalPacketWeight = totalPacketWeight.add(actualWeightByInstruction.get(instructionId));
+			} else if (rowWeight != null) {
+				// other packets on the coil: add the saved weight
+				totalPacketWeight = totalPacketWeight.add(rowWeight);
 			}
-			totalPacketWeight = totalPacketWeight.add(weight);
 			if (coilWeight != null) {
 				totalCoilWeight = coilWeight;
 			}
