@@ -272,19 +272,25 @@ public class InstructionServiceImpl implements InstructionService {
         Integer inProgressStatusId = 2, readyToDeliverStatusId = 3, receivedStatusId = 1, despatchedStatusId = 4, statusId = 0;
 
 //        if(deleteInstruction.getInwardId() != null && deleteInstruction.getParentGroupId() != null)
+        // Read before the delivery link is cleared. Status, not the link, tells if it is delivered:
+        // a cancelled delivery keeps the link, but its weight is already back in stock.
+        boolean delivered = deleteInstruction.getStatus() != null && deleteInstruction.getStatus().getStatusId() == despatchedStatusId
+                && deleteInstruction.getDeliveryDetails() != null;
         deleteInstruction.setPacketClassification(null);
         deleteInstruction.setDeliveryDetails(null);
         if (deleteInstruction.getInwardId() != null) {
             InwardEntry inwardEntry = deleteInstruction.getInwardId();
-            if (deleteInstruction.getPlannedWeight() != null && inwardEntry.getFpresent() != null) {
+            // cuts made from slits (parent group id) never reduced fpresent, so they do not give it back
+            if (deleteInstruction.getParentGroupId() == null && deleteInstruction.getPlannedWeight() != null && inwardEntry.getFpresent() != null) {
                 inwardEntry.setFpresent((inwardEntry.getFpresent() + deleteInstruction.getPlannedWeight()));
             }
-            if (deleteInstruction.getDeliveryDetails() != null && deleteInstruction.getActualWeight() != null && inwardEntry.getInStockWeight() != null) {
+            if (delivered && deleteInstruction.getActualWeight() != null && inwardEntry.getInStockWeight() != null) {
                 inwardEntry.setInStockWeight(inwardEntry.getInStockWeight() + deleteInstruction.getActualWeight());
             }
             inwardEntry.removeInstruction(deleteInstruction);
             inwardEntryRepository.save(inwardEntry);
-            updateCoilStatus( deleteInstruction.getInwardId().getInwardEntryId());
+            // not deleteInstruction.getInwardId(): removeInstruction has just set it to null
+            updateCoilStatus(inwardEntry.getInwardEntryId());
         } else if (deleteInstruction.getParentInstruction() != null) {
             Instruction parentInstruction = deleteInstruction.getParentInstruction();
             parentInstruction.removeChildInstruction(deleteInstruction);
@@ -292,7 +298,6 @@ public class InstructionServiceImpl implements InstructionService {
         } else {
             throw new RuntimeException("Cannot find inward or parent instruction from the instruction");
         }
-
     }
 
     @Override
@@ -1107,7 +1112,12 @@ public class InstructionServiceImpl implements InstructionService {
         Float fPresent = inwardEntry.getFpresent();
         LOGGER.info("inward available length,fPresent "+availableLength+", "+fPresent);
         availableLength += partDetails.getLength();
-        fPresent += partDetails.getTargetWeight();
+        // give back what planning took (the packets' planned weight); target weight comes from the screen and can be empty
+        for (Instruction instruction : instructions) {
+            if (instruction.getPlannedWeight() != null) {
+                fPresent += instruction.getPlannedWeight();
+            }
+        }
         LOGGER.info("setting inward available length,fPresent after delete to "+availableLength+", "+fPresent);
         inwardEntry.setAvailableLength(availableLength);
         inwardEntry.setFpresent(fPresent);
@@ -1270,7 +1280,7 @@ public class InstructionServiceImpl implements InstructionService {
         for (InstructionSaveRequestDto instructionSaveRequestDto : instructionSaveRequestDtos) {
             List<InstructionRequestDto> dtos = instructionSaveRequestDto.getInstructionRequestDTOs();
             incomingWeight += dtos.stream()
-                    .mapToDouble(dto -> dto.getPlannedWeight())
+                    .mapToDouble(dto -> plannedOrActualWeight(dto))
                     .sum();
             PartDetailsRequest = instructionSaveRequestDto.getPartDetailsRequest();
             PartDetails partDetails;
@@ -1463,6 +1473,14 @@ public class InstructionServiceImpl implements InstructionService {
 
     private static double nz(Double v) {
         return v != null ? v : 0d;
+    }
+
+    /** Weight a new packet takes from the coil: planned weight, or actual weight when planned is 0 (scrap packets). */
+    private static double plannedOrActualWeight(InstructionRequestDto dto) {
+        if (dto.getPlannedWeight() != null && dto.getPlannedWeight() > 0) {
+            return dto.getPlannedWeight();
+        }
+        return dto.getActualWeight() != null && dto.getActualWeight() > 0 ? dto.getActualWeight() : 0d;
     }
 
     /**

@@ -263,12 +263,15 @@ public class InwardEntryController {
 			inwardEntry.setMaterial(this.matDescService.getMatById(inwarddto.getMaterialId()));
 			inwardEntry.setMaterialGrade(matGradeService.getById(inwarddto.getMaterialGradeId()));
 			
-			if(inwarddto.getStatusId() == 1) {
+			// Weights are reset only while the coil is still RECEIVED in the database: the status sent by the
+			// screen can be old, and resetting fpresent on a planned coil would make it available again.
+			if (inwarddto.getStatusId() == 1 && inwardEntry.getStatus() != null && inwardEntry.getStatus().getStatusId() == 1) {
 				inwardEntry.setfWidth(inwarddto.getWidth());
 				inwardEntry.setfQuantity(inwarddto.getfQuantity());
 				inwardEntry.setGrossWeight(inwarddto.getGrossWeight());
 				inwardEntry.setfThickness(inwarddto.getThickness());
 				inwardEntry.setFpresent(inwarddto.getfQuantity());
+				inwardEntry.setInStockWeight(inwarddto.getfQuantity());
 				inwardEntry.setfLength(inwarddto.getLength());
 			}
 			

@@ -142,6 +142,13 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
         
         List<Instruction> instructions = instructionService.findAllByInstructionIdInAndStatus(deliveryItemDetails.stream().map(d -> d.getInstructionId()).collect(Collectors.toList()), statusIdList);
         
+        // Status 4 is accepted only for full handling packets, which are created as delivered but have no
+        // delivery yet. Anything else was already dispatched and would reduce the in-stock weight twice.
+        for (Instruction ins : instructions) {
+            if (ins.getStatus().getStatusId() == 4 && ins.getDeliveryDetails() != null) {
+                throw new RuntimeException("Packet " + ins.getInstructionId() + " is already dispatched");
+            }
+        }
         instructions.forEach(ins -> ins.setStatus(deliveredStatus));
         instructions.forEach(ins -> ins.setPriceDetails( priceMasterService.calculateInstructionPrice(ins, deliveryDto.getPackingRateId(), deliveryDto.getLaminationId())));
         instructions = instructionService.saveAll(instructions);
@@ -290,6 +297,9 @@ public class DeliveryDetailsServiceImpl implements DeliveryDetailsService{
 				inwardEntry.setStatus(readyToDeliverStatus);
 				if (ins != null && (ins.getProcess().getProcessId() == 8)) {
 					inwardEntry.setStatus(reaceivedStatus);
+					// full handling set fpresent to 0 and its packet is removed here, so give the weight back
+					float present = inwardEntry.getFpresent() == null ? 0f : inwardEntry.getFpresent();
+					inwardEntry.setFpresent(present + (ins.getPlannedWeight() == null ? 0f : ins.getPlannedWeight()));
 					inwardEntry.removeInstruction(ins);
 				}
             }
