@@ -5,12 +5,16 @@ import com.steel.product.application.dto.inward.InwardEntryResponseDto;
 import com.steel.product.application.dto.pdf.InstructionResponsePdfDto;
 import com.steel.product.application.dto.pdf.InwardEntryPdfDto;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.UpdateTimestamp;
 
 import javax.persistence.*;
 import java.util.*;
 import java.util.stream.Collectors;
 
+// Update only the changed columns: otherwise a request that changes just the status or scrap weight also
+// writes back its old fpresent / in_stock_weight over a change made by another request.
+@DynamicUpdate
 @Entity
 @Table(name = "product_tblinwardentry")
 public class InwardEntry {

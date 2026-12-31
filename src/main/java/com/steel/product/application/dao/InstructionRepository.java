@@ -169,7 +169,7 @@ public interface InstructionRepository extends JpaRepository<Instruction, Intege
 	@Query(value = "SELECT a.inwardentryid, a.packet_id, CAST(a.weight AS DECIMAL(10,2)) weight, CAST(a.fquantity AS DECIMAL(10,2)) fquantity, a.classification_tag, a.status FROM"
 			+ " (SELECT parent.inwardentryid, parent.fquantity, child.status, child.instructionid packet_id, "
 			+ " CASE WHEN child.actualweight > 0 THEN child.actualweight ELSE child.plannedweight END weight, "
-			+ " (SELECT count(distinct inss.instructionid) FROM product_instruction inss WHERE inss.inwardid = parent.inwardentryid AND inss.parentgroupid = child.groupid) slitcutcnt, "
+			+ " (SELECT count(distinct inss.instructionid) FROM product_instruction inss WHERE inss.inwardid = parent.inwardentryid AND inss.isdeleted = 0 AND inss.parentgroupid = child.groupid) slitcutcnt, "
 			+ " (SELECT classification_name FROM product_packet_classification WHERE classification_id = child.packet_classification_id) classification_tag "
 			+ " FROM product_tblinwardentry parent LEFT OUTER JOIN product_instruction child ON child.inwardid = parent.inwardentryid AND child.isdeleted = 0 AND child.status IN (2,3,4) "
 			+ " WHERE parent.inwardentryid = :inwardId) a "
