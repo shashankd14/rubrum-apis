@@ -16,6 +16,7 @@ import java.util.List;
 public class PartyResponse {
 
     private Integer nPartyId;
+    private Integer companyId;
     private String partyName;
     private String partyNickname;
     private String contactName;
@@ -40,6 +41,14 @@ public class PartyResponse {
 
     public void setnPartyId(Integer nPartyId) {
         this.nPartyId = nPartyId;
+    }
+
+    public Integer getCompanyId() {
+        return companyId;
+    }
+
+    public void setCompanyId(Integer companyId) {
+        this.companyId = companyId;
     }
 
     public String getPartyName() {

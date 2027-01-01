@@ -111,8 +111,19 @@ public class UserInfoService
 		adminUserEntity.setFailLgnCounter(0);
 		adminUserEntity.setEnabled((short) 1);
 		adminUserEntity.setUserDataVisible(userInfo.getUserDataVisible());
-		adminUserEntity.setRawPassword(userInfo.getPassword());
-		adminUserEntity.setPassword(new BCryptPasswordEncoder().encode(userInfo.getPassword()));
+		// on an edit this new object replaces the saved user, so values the request does not send are carried over
+		java.util.Map<String, Object> saved = userInfo.getUserId() > 0
+				? userDetailsRepository.findKeptValuesByUserId(userInfo.getUserId()).stream().findFirst().orElse(null)
+				: null;
+		adminUserEntity.setCompanyId(userInfo.getCompanyId() == null && saved != null
+				? (Integer) saved.get("companyId") : userInfo.getCompanyId());
+		if (StringUtils.isEmpty(userInfo.getPassword()) && saved != null) {
+			adminUserEntity.setRawPassword((String) saved.get("rawPassword"));
+			adminUserEntity.setPassword((String) saved.get("password"));
+		} else {
+			adminUserEntity.setRawPassword(userInfo.getPassword());
+			adminUserEntity.setPassword(new BCryptPasswordEncoder().encode(userInfo.getPassword()));
+		}
 		if(userInfo.getUserId()>0) {
 			userDetailsRepository.deletePartyMapByUserId(userInfo.getUserId());
 			userDetailsRepository.deleteRoleMapByUserId(userInfo.getUserId());

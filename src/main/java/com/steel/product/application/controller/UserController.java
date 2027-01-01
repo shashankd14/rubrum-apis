@@ -2,6 +2,7 @@ package com.steel.product.application.controller;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Collectors;
 
 import javax.servlet.http.HttpServletRequest;
 
@@ -23,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.steel.product.application.dto.admin.CreateUserRequest;
+import com.steel.product.application.dto.admin.UserResponseDto;
 import com.steel.product.application.entity.AdminUserEntity;
 import com.steel.product.application.exception.MockException;
 import com.steel.product.application.oauth.service.UserInfoService;
@@ -42,11 +44,12 @@ public class UserController
     @GetMapping( "/getAll" )
     public ResponseEntity<Object> getAllUser( @RequestHeader HttpHeaders requestHeader )
 	{
+    	log.info("ingetAllUser ");
 		ResponseEntity<Object> response = null;
 
-		List<AdminUserEntity> userInfos = null;
+		List<UserResponseDto> userInfos = null;
 		try {
-			userInfos = userService.getAllActiveUserInfo();
+			userInfos = userService.getAllActiveUserInfo().stream().map(UserResponseDto::valueOf).collect(Collectors.toList());
 		} catch (Exception e) {
 			response = new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"" + e.getMessage() + "\"}", new HttpHeaders(), HttpStatus.INTERNAL_SERVER_ERROR);
 		}
@@ -56,7 +59,7 @@ public class UserController
 	}
 
     @PostMapping( "/signup" )
-    public AdminUserEntity signup( @RequestBody CreateUserRequest userRecord ) throws MockException
+    public UserResponseDto signup( @RequestBody CreateUserRequest userRecord ) throws MockException
     {
     	AdminUserEntity existingUser = userService.getUserEntityByUserName( userRecord.getUserName() );
         if ( existingUser == null ) {
@@ -66,7 +69,7 @@ public class UserController
 				errors.add("Email Id is already mapped with other user");
 				throw new MockException("MSG-0005", errors);
 			}
-            return userService.addUser( userRecord );
+            return UserResponseDto.valueOf( userService.addUser( userRecord ) );
         } else {
         	List<String> errors = new ArrayList<>();
 			errors.add( "User is already available" );
@@ -75,15 +78,15 @@ public class UserController
     }
 
     @PutMapping( "/update" )
-    public AdminUserEntity updateUser( @RequestBody CreateUserRequest userRecord )
+    public UserResponseDto updateUser( @RequestBody CreateUserRequest userRecord )
     {
-        return userService.addUser( userRecord );
+        return UserResponseDto.valueOf( userService.addUser( userRecord ) );
     }
 
 	@PutMapping("/changePassword")
-	public AdminUserEntity updateUserPassword(@RequestBody AdminUserEntity userRecord) throws MockException {
+	public UserResponseDto updateUserPassword(@RequestBody AdminUserEntity userRecord) throws MockException {
 		try {
-			return userService.updatePassword(userRecord);
+			return UserResponseDto.valueOf(userService.updatePassword(userRecord));
 		} catch (Exception e) {
 
 			List<String> errors = new ArrayList<>();
@@ -95,9 +98,9 @@ public class UserController
 	}
 
     @PutMapping( "/changeRole/{id}" )
-    public AdminUserEntity updateUserRole( @RequestBody AdminUserEntity userRecord, @PathVariable Integer id )
+    public UserResponseDto updateUserRole( @RequestBody AdminUserEntity userRecord, @PathVariable Integer id )
     {
-        return userService.updateRole( id, userRecord );
+        return UserResponseDto.valueOf( userService.updateRole( id, userRecord ) );
     }
 
     @DeleteMapping( "/{id}" )
@@ -115,7 +118,7 @@ public class UserController
     }
 
     @GetMapping( "/{id}" )
-    public ResponseEntity< AdminUserEntity > getUserById(HttpServletRequest request, @PathVariable Integer id )
+    public ResponseEntity< UserResponseDto > getUserById(HttpServletRequest request, @PathVariable Integer id )
     {
     	
         AdminUserEntity AdminUserEntity = userService.getUserInfoById( id );
@@ -123,16 +126,16 @@ public class UserController
         {
             return new ResponseEntity<>( HttpStatus.NO_CONTENT );
         }
-        return new ResponseEntity<>( AdminUserEntity, HttpStatus.OK );
+        return new ResponseEntity<>( UserResponseDto.valueOf( AdminUserEntity ), HttpStatus.OK );
     }
 
     @RequestMapping( "/me" )
-    public ResponseEntity< AdminUserEntity > profile()
+    public ResponseEntity< UserResponseDto > profile()
     {
         User user = ( User ) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
 
         AdminUserEntity profile = userService.getUserEntityByUserName( user.getUsername() );
 
-        return ResponseEntity.ok( profile );
+        return ResponseEntity.ok( UserResponseDto.valueOf( profile ) );
     }
 }

@@ -61,6 +61,9 @@ public class Party {
 	@JoinColumn(name = "address2")
 	private Address address2;
 
+	@Column(name = "company_id")
+	private Integer companyId;
+
 	@Column(name = "createdby")
 	private int createdBy;
 
@@ -238,6 +241,14 @@ public class Party {
 		this.address2 = address2;
 	}
 
+	public Integer getCompanyId() {
+		return companyId;
+	}
+
+	public void setCompanyId(Integer companyId) {
+		this.companyId = companyId;
+	}
+
 	public int getCreatedBy() {
 		return createdBy;
 	}
@@ -318,6 +329,7 @@ public class Party {
 		PartyDto partyDto = new PartyDto();
 		partyDto.setPartyName(party.getPartyName());
 		partyDto.setNPartyId(party.getnPartyId());
+		partyDto.setCompanyId(party.getCompanyId());
 		partyDto.setPartyNickname(party.getPartyNickname());
 		if(party.getAddress1() != null) {
 			partyDto.setAddress1(Address.valueOf(party.getAddress1()));

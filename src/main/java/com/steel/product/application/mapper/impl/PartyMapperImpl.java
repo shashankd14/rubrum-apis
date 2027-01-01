@@ -76,6 +76,7 @@ public class PartyMapperImpl implements PartyMapper {
         PartyResponse partyResponse = new PartyResponse();
 
         partyResponse.setnPartyId( party.getnPartyId() );
+        partyResponse.setCompanyId( party.getCompanyId() );
         partyResponse.setPartyName( party.getPartyName() );
         partyResponse.setPartyNickname( party.getPartyNickname() );
         partyResponse.setContactName( party.getContactName() );

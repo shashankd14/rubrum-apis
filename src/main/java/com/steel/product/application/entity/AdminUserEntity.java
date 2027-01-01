@@ -55,6 +55,9 @@ public class AdminUserEntity {
 	@Column(name = "fail_lgn_counter")
 	private int failLgnCounter;
 
+	@Column(name = "company_id")
+	private Integer companyId;
+
 	@Column(name = "current_login_time")
 	private Date currentLoginTime;
 

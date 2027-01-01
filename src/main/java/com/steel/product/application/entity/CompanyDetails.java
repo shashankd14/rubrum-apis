@@ -9,122 +9,122 @@ import java.util.Date;
 @Table(name = "product_company_details")
 public class CompanyDetails {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Integer id;
+	@Id
+	@GeneratedValue(strategy = GenerationType.IDENTITY)
+	@Column(name = "company_id")
+	private Integer companyId;
 
-    @Column(name = "company_name")
-    private String companyName;
+	@Column(name = "company_name")
+	private String companyName;
 
-    @Column(name = "gstn")
-    private String gstN;
+	@Column(name = "gstn")
+	private String gstN;
 
-    @JsonIgnore
-    @ManyToOne
-    @JoinColumn(name="address_branch_id")
-    private Address addressBranch;
+	@JsonIgnore
+	@ManyToOne
+	@JoinColumn(name = "address_branch_id")
+	private Address addressBranch;
 
-    @JsonIgnore
-    @ManyToOne
-    @JoinColumn(name = "address_office_id")
-    private Address addressOffice;
+	@JsonIgnore
+	@ManyToOne
+	@JoinColumn(name = "address_office_id")
+	private Address addressOffice;
 
-    @Column(name = "email")
-    private String email;
+	@Column(name = "email")
+	private String email;
 
-    @Column(name = "createdby")
-    private Integer createdBy;
+	@Column(name = "createdby")
+	private Integer createdBy;
 
-    @Column(name = "updatedby")
-    private Integer updatedBy;
+	@Column(name = "updatedby")
+	private Integer updatedBy;
 
-    @Temporal(TemporalType.TIMESTAMP)
-    @Column(name = "createdon")
-    private Date createdOn;
+	@Temporal(TemporalType.TIMESTAMP)
+	@Column(name = "createdon")
+	private Date createdOn;
 
-    @Temporal(TemporalType.TIMESTAMP)
-    @Column(name = "updatedon")
-    private Date updatedOn;
+	@Temporal(TemporalType.TIMESTAMP)
+	@Column(name = "updatedon")
+	private Date updatedOn;
 
-    public Integer getId() {
-        return id;
-    }
+	public Integer getCompanyId() {
+		return companyId;
+	}
 
-    public void setId(Integer id) {
-        this.id = id;
-    }
+	public void setCompanyId(Integer companyId) {
+		this.companyId = companyId;
+	}
 
-    public String getCompanyName() {
-        return companyName;
-    }
+	public String getCompanyName() {
+		return companyName;
+	}
 
-    public void setCompanyName(String companyName) {
-        this.companyName = companyName;
-    }
+	public void setCompanyName(String companyName) {
+		this.companyName = companyName;
+	}
 
-    public String getGstN() {
-        return gstN;
-    }
+	public String getGstN() {
+		return gstN;
+	}
 
-    public void setGstN(String gstN) {
-        this.gstN = gstN;
-    }
+	public void setGstN(String gstN) {
+		this.gstN = gstN;
+	}
 
-    public Address getAddressBranch() {
-        return addressBranch;
-    }
+	public Address getAddressBranch() {
+		return addressBranch;
+	}
 
-    public void setAddressBranch(Address addressBranch) {
-        this.addressBranch = addressBranch;
-    }
+	public void setAddressBranch(Address addressBranch) {
+		this.addressBranch = addressBranch;
+	}
 
-    public Address getAddressOffice() {
-        return addressOffice;
-    }
+	public Address getAddressOffice() {
+		return addressOffice;
+	}
 
-    public void setAddressOffice(Address addressOffice) {
-        this.addressOffice = addressOffice;
-    }
+	public void setAddressOffice(Address addressOffice) {
+		this.addressOffice = addressOffice;
+	}
 
-    public String getEmail() {
-        return email;
-    }
+	public String getEmail() {
+		return email;
+	}
 
-    public void setEmail(String email) {
-        this.email = email;
-    }
+	public void setEmail(String email) {
+		this.email = email;
+	}
 
-    public Integer getCreatedBy() {
-        return createdBy;
-    }
+	public Integer getCreatedBy() {
+		return createdBy;
+	}
 
-    public void setCreatedBy(Integer createdBy) {
-        this.createdBy = createdBy;
-    }
+	public void setCreatedBy(Integer createdBy) {
+		this.createdBy = createdBy;
+	}
 
-    public Integer getUpdatedBy() {
-        return updatedBy;
-    }
+	public Integer getUpdatedBy() {
+		return updatedBy;
+	}
 
-    public void setUpdatedBy(Integer updatedBy) {
-        this.updatedBy = updatedBy;
-    }
+	public void setUpdatedBy(Integer updatedBy) {
+		this.updatedBy = updatedBy;
+	}
 
-    public Date getCreatedOn() {
-        return createdOn;
-    }
+	public Date getCreatedOn() {
+		return createdOn;
+	}
 
-    public void setCreatedOn(Date createdOn) {
-        this.createdOn = createdOn;
-    }
+	public void setCreatedOn(Date createdOn) {
+		this.createdOn = createdOn;
+	}
 
-    public Date getUpdatedOn() {
-        return updatedOn;
-    }
+	public Date getUpdatedOn() {
+		return updatedOn;
+	}
 
-    public void setUpdatedOn(Date updatedOn) {
-        this.updatedOn = updatedOn;
-    }
-
+	public void setUpdatedOn(Date updatedOn) {
+		this.updatedOn = updatedOn;
+	}
 
 }

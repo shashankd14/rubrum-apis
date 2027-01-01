@@ -31,6 +31,10 @@ public interface UserRepository extends CrudRepository< AdminUserEntity, Integer
     public Optional<AdminUserEntity> findByUserName( String name );
 
     public AdminUserEntity findByUserId( Integer userId );
+
+	/** Saved values an edit keeps when the request does not send them. */
+	@Query("select u.companyId as companyId, u.password as password, u.rawPassword as rawPassword from AdminUserEntity u where u.userId = :userId")
+	List<java.util.Map<String, Object>> findKeptValuesByUserId(@Param("userId") Integer userId);
     
     @Modifying
 	@Transactional

@@ -17,6 +17,10 @@ public class PartyDto {
 	@JsonProperty("nPartyId")
 	private Integer nPartyId;
 
+	/** Only sent to the screen: on save it is taken from the logged-in user, not from the request. */
+	@JsonProperty(access = JsonProperty.Access.READ_ONLY)
+	private Integer companyId;
+
 	private String partyName;
 
 	private String partyNickname;

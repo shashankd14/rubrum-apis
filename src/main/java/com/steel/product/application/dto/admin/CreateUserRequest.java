@@ -28,6 +28,9 @@ public class CreateUserRequest {
 
 	private String mobileNo;
 
+	/** Optional: when an edit does not send it, the user keeps the saved company. */
+	private Integer companyId;
+
 	private List<Integer> roleList = new ArrayList<>();
 
 	private List<Integer> partyList = new ArrayList<>();

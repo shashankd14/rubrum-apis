@@ -82,11 +82,26 @@ public class PartyDetailsServiceImpl implements PartyDetailsService {
 		return stts;
 	}
 
+	/** Saves a new party, or updates it when nPartyId is given. Company and user come from the logged-in user. */
 	public Party saveParty(PartyDto partyDto, int userId) {
 		LOGGER.info("inside saveParty method");
+		AdminUserEntity adminUserEntity = commonUtil.getUserDetails();
+		int loggedInUserId = adminUserEntity != null ? adminUserEntity.getUserId() : userId;
+		Integer companyId = adminUserEntity != null ? adminUserEntity.getCompanyId() : null;
+		int createdBy = loggedInUserId;
+
 		Party party = partyMapper.toEntity(partyDto);
 		if(partyDto.getNPartyId() !=null && partyDto.getNPartyId() >0) {
 			party.setnPartyId( partyDto.getNPartyId());
+			Party existingParty = partyRepo.findById(partyDto.getNPartyId()).orElse(null);
+			if (existingParty != null) {
+				checkCompany(existingParty, companyId);
+				// an update keeps who created the party and its company; a party without a company gets the user's
+				createdBy = existingParty.getCreatedBy();
+				if (existingParty.getCompanyId() != null) {
+					companyId = existingParty.getCompanyId();
+				}
+			}
 		}
 		
 		/*
@@ -119,17 +134,25 @@ public class PartyDetailsServiceImpl implements PartyDetailsService {
 			addressService.saveAddress(party.getAddress2());
 		}
 
-		party.setCreatedBy(userId);
-		party.setUpdatedBy(userId);
+		party.setCompanyId(companyId);
+		party.setCreatedBy(createdBy);
+		party.setUpdatedBy(loggedInUserId);
 
 		Party savedParty = partyRepo.save(party);
 		try {
-			qualityService.templateMapSaveNew(partyDto.getTemplateIdList(), savedParty.getnPartyId(), userId) ;
+			qualityService.templateMapSaveNew(partyDto.getTemplateIdList(), savedParty.getnPartyId(), loggedInUserId) ;
 		} catch (Exception e) {
 		}
 
 		LOGGER.info("party saved ok ! " + savedParty.getPartyName());
 		return savedParty;
+	}
+
+	/** A user with a company cannot open or change a party of another company. */
+	private static void checkCompany(Party party, Integer companyId) {
+		if (companyId != null && party.getCompanyId() != null && !companyId.equals(party.getCompanyId())) {
+			throw new RuntimeException("Did not find party id - " + party.getnPartyId());
+		}
 	}
 
 	public List<Party> getAllParties() {
@@ -141,6 +164,8 @@ public class PartyDetailsServiceImpl implements PartyDetailsService {
 		Party party = null;
 		if (result.isPresent()) {
 			party = result.get();
+			AdminUserEntity adminUserEntity = commonUtil.getUserDetails();
+			checkCompany(party, adminUserEntity != null ? adminUserEntity.getCompanyId() : null);
 			
 			try {
 				List<QualityPartyMappingResponse> list = qualityService.getByPartyId(partyId);
@@ -170,10 +195,10 @@ public class PartyDetailsServiceImpl implements PartyDetailsService {
 				partyIds.add(userPartyMap.getPartyId());
 				LOGGER.info("In partyIds === "+partyIds);
 			}
-			Page<Party> pageResult = partyRepo.findAllParties(pageable, partyIds);
+			Page<Party> pageResult = partyRepo.findAllParties(pageable, partyIds, adminUserEntity.getCompanyId());
 			return pageResult;
 		} else {
-			Page<Party> pageResult = partyRepo.findAllParties(pageable);
+			Page<Party> pageResult = partyRepo.findAllParties(pageable, adminUserEntity.getCompanyId());
 			return pageResult;
 		}
 		
@@ -188,10 +213,10 @@ public class PartyDetailsServiceImpl implements PartyDetailsService {
 				partyIds.add(userPartyMap.getPartyId());
 				LOGGER.info("In partyIds === "+partyIds);
 			}
-			List<Party> parties = partyRepo.findAllParties(partyIds);
+			List<Party> parties = partyRepo.findAllParties(partyIds, adminUserEntity.getCompanyId());
 			return partyMapper.toResponseList(parties);
 		} else {
-			List<Party> parties = partyRepo.findAllParties();
+			List<Party> parties = partyRepo.findAllParties(adminUserEntity.getCompanyId());
 			return partyMapper.toResponseList(parties);
 		}
 	}

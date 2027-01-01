@@ -23,14 +23,19 @@ public interface PartyDetailsRepository extends JpaRepository<Party, Integer> {
 	@Query("select party from Party party where 1=1 order by nPartyId desc")
 	List<Party> findAllParties();
 	
-	@Query("select party from Party party where party.nPartyId in :partyIds order by nPartyId desc")
-	List<Party> findAllParties(@Param("partyIds") List<Integer> partyIds);
-	
-	@Query("select party from Party party order by nPartyId desc")
-	Page<Party> findAllParties(Pageable pageable);
-	
-	@Query("select party from Party party where party.nPartyId in :partyIds order by nPartyId desc")
-	Page<Party> findAllParties(Pageable pageable, @Param("partyIds") List<Integer> partyIds);
+	// companyId null (user without a company) = no company filter. Parties saved before company_id existed
+	// have no company and are shown to every company until one is set.
+	@Query("select party from Party party where (:companyId is null or party.companyId is null or party.companyId = :companyId) order by nPartyId desc")
+	List<Party> findAllParties(@Param("companyId") Integer companyId);
+
+	@Query("select party from Party party where party.nPartyId in :partyIds and (:companyId is null or party.companyId is null or party.companyId = :companyId) order by nPartyId desc")
+	List<Party> findAllParties(@Param("partyIds") List<Integer> partyIds, @Param("companyId") Integer companyId);
+
+	@Query("select party from Party party where (:companyId is null or party.companyId is null or party.companyId = :companyId) order by nPartyId desc")
+	Page<Party> findAllParties(Pageable pageable, @Param("companyId") Integer companyId);
+
+	@Query("select party from Party party where party.nPartyId in :partyIds and (:companyId is null or party.companyId is null or party.companyId = :companyId) order by nPartyId desc")
+	Page<Party> findAllParties(Pageable pageable, @Param("partyIds") List<Integer> partyIds, @Param("companyId") Integer companyId);
 
 	List<Party> findByPartyName(String partyName);
 }
