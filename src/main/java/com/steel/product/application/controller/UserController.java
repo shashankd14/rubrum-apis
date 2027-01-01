@@ -23,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.steel.product.application.dto.admin.ChangePasswordRequest;
 import com.steel.product.application.dto.admin.CreateUserRequest;
 import com.steel.product.application.dto.admin.UserResponseDto;
 import com.steel.product.application.entity.AdminUserEntity;
@@ -83,10 +84,14 @@ public class UserController
         return UserResponseDto.valueOf( userService.addUser( userRecord ) );
     }
 
+	/** Changes the logged-in user's own password; the old password is required. */
 	@PutMapping("/changePassword")
-	public UserResponseDto updateUserPassword(@RequestBody AdminUserEntity userRecord) throws MockException {
+	public UserResponseDto updateUserPassword(@RequestBody ChangePasswordRequest request) throws MockException {
 		try {
-			return UserResponseDto.valueOf(userService.updatePassword(userRecord));
+			String userName = SecurityContextHolder.getContext().getAuthentication().getName();
+			return UserResponseDto.valueOf(userService.changePassword(userName, request));
+		} catch (MockException e) {
+			throw e;
 		} catch (Exception e) {
 
 			List<String> errors = new ArrayList<>();

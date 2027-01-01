@@ -22,6 +22,7 @@ import com.steel.product.application.dao.AdminMenuRepository;
 import com.steel.product.application.dao.UserRepository;
 import com.steel.product.application.dto.LoginRequest;
 import com.steel.product.application.dto.admin.AdminMenuDto;
+import com.steel.product.application.dto.admin.ChangePasswordRequest;
 import com.steel.product.application.dto.admin.CreateUserRequest;
 import com.steel.product.application.entity.AdminUserEntity;
 import com.steel.product.application.entity.UserPartyMap;
@@ -148,13 +149,27 @@ public class UserInfoService
         userDetailsRepository.deleteById( id );
     }
 
-    public AdminUserEntity updatePassword(AdminUserEntity userRecord )
-    {
-    	AdminUserEntity userInfo = userDetailsRepository.findByUserId( userRecord.getUserId() );
-        userInfo.setPassword (new BCryptPasswordEncoder().encode( userRecord.getPassword()) );
-        userInfo.setRawPassword ( userRecord.getPassword() );
-        return userDetailsRepository.save( userInfo );
-    }
+	/** Changes the password of the given (logged-in) user after checking the old one. */
+	public AdminUserEntity changePassword(String userName, ChangePasswordRequest request) throws MockException {
+		BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+		AdminUserEntity userInfo = getUserEntityByUserName(userName);
+		if (userInfo == null || (request.getUserId() != null && request.getUserId() != userInfo.getUserId())) {
+			throw passwordError("You can change only your own password.");
+		}
+		if (request.getOldPassword() == null || !encoder.matches(request.getOldPassword(), userInfo.getPassword())) {
+			throw passwordError("Old password is not correct.");
+		}
+		if (!StringUtils.hasText(request.getPassword())) {
+			throw passwordError("Please enter the new password.");
+		}
+		userInfo.setPassword(encoder.encode(request.getPassword()));
+		userInfo.setRawPassword(request.getPassword());
+		return userDetailsRepository.save(userInfo);
+	}
+
+	private static MockException passwordError(String message) {
+		return new MockException("MSG-0007", new ArrayList<>(java.util.Collections.singletonList(message)));
+	}
 
     public AdminUserEntity updateRole( Integer id, AdminUserEntity userRecord )
     {
