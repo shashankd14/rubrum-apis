@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import com.steel.product.application.dto.endusertags.EndUserTagsRequest;
 import com.steel.product.application.dto.packetClassification.PacketClassificationRequest;
@@ -8,12 +9,13 @@ import com.steel.product.application.dto.quality.QualityPartyMappingRequestNew;
 
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.annotations.SQLInsert;
 import javax.persistence.*;
 import java.util.*;
 
 @Entity
 @Table(name = "product_tblpartydetails")
-public class Party {
+public class Party implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -93,12 +95,19 @@ public class Party {
 	@JoinTable(name="product_classification_party",
 	joinColumns = @JoinColumn(name="party_id"),
 	inverseJoinColumns = @JoinColumn(name="classificationId"))
+	// the link row gets the party's company
+	@SQLInsert(sql = "insert into product_classification_party (party_id, classification_id, company_id)"
+			+ " select p.npartyid, c.classification_id, p.company_id from product_tblpartydetails p, product_packet_classification c"
+			+ " where p.npartyid = ? and c.classification_id = ?")
 	private Set<PacketClassification> packetClassificationTags = new HashSet<>();
 
 	@ManyToMany(cascade = {CascadeType.PERSIST,CascadeType.MERGE,CascadeType.REFRESH})
 	@JoinTable(name="product_endusertag_party",
 	joinColumns = @JoinColumn(name="party_id"),
 	inverseJoinColumns = @JoinColumn(name="tagId"))
+	@SQLInsert(sql = "insert into product_endusertag_party (party_id, tag_id, company_id)"
+			+ " select p.npartyid, t.tag_id, p.company_id from product_tblpartydetails p, product_enduser_tags t"
+			+ " where p.npartyid = ? and t.tag_id = ?")
 	private Set<EndUserTagsEntity> endUserTags = new HashSet<>();
 
 	@Column(name = "show_amt_dcpdf_flg")

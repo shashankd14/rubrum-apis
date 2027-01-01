@@ -1,5 +1,6 @@
 package com.steel.product.application.dao;
 
+import com.steel.product.application.company.CompanyFilter;
 import com.steel.product.application.entity.DeliveryDetails;
 import com.steel.product.application.entity.Instruction;
 
@@ -16,10 +17,16 @@ import javax.transaction.Transactional;
 
 public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails, Integer> {
 
-    @Query(" from Instruction where deliveryId != NULL AND status = 4")
+	// own company, or no company (see CompanyFilter)
+	String COMPANY_INS = " (" + CompanyFilter.ID + " = 0 or ins.company_id is null or ins.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_JPQL = " (" + CompanyFilter.ID + " = 0 or dd.companyId is null or dd.companyId = " + CompanyFilter.ID + ") ";
+	String COMPANY_DC = " (" + CompanyFilter.ID + " = 0 or dc.company_id is null or dc.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_PACKET = " (" + CompanyFilter.ID + " = 0 or ins.companyId is null or ins.companyId = " + CompanyFilter.ID + ") ";
+
+    @Query("select ins from Instruction ins where ins.deliveryDetails is not null and ins.status.statusId = 4 and " + COMPANY_PACKET)
     public List<Instruction> deliveredItems();
 
-    @Query(" from Instruction where deliveryId =:deliveryId")
+    @Query("select ins from Instruction ins where ins.deliveryDetails.deliveryId =:deliveryId and " + COMPANY_PACKET)
     public List<Instruction> deliveredItemsById(@Param("deliveryId") int deliveryId);
 
     //@Query("select dd from DeliveryDetails dd join dd.instructions ins join ins.inwardId inw where dd.isDeleted is false and ins.deliveryDetails is not null and "
@@ -27,7 +34,7 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
     //		+ " inw.customerInvoiceNo like %:searchText% or inw.party.partyName like %:searchText% ) and inw.party.nPartyId=:partyId group by inw, dd")
    // public Page<DeliveryDetails> findAllDeliveries(@Param("searchText") String searchText, @Param("partyId") int partyId, Pageable pageable);
 
-    @Query("select dd from DeliveryDetails dd join dd.instructions ins join ins.inwardId inw where dd.isDeleted is false and ins.deliveryDetails is not null and "
+    @Query("select dd from DeliveryDetails dd join dd.instructions ins join ins.inwardId inw where dd.isDeleted is false and " + COMPANY_JPQL + " and ins.deliveryDetails is not null and "
     		+ " (inw.coilNumber like %:searchText% or inw.customerBatchId like %:searchText% or inw.customerInvoiceNo like %:searchText% or inw.party.partyName like %:searchText% ) "
     		+ " and (:partyIds IS NULL OR inw.party.nPartyId IN :partyIds) "
     		+ " and (:locationIds IS NULL OR inw.location.locationId IN :locationIds)"
@@ -42,14 +49,14 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
     	//	+ " inw.customerInvoiceNo like %:searchText% or inw.party.partyName like %:searchText% ) group by inw, dd")
     //public Page<DeliveryDetails> findAllDeliveries(@Param("searchText") String searchText, Pageable pageable);
 
-    @Query("select dd from DeliveryDetails dd join dd.instructions ins join ins.inwardId inw where dd.isDeleted is false and ins.deliveryDetails is not null group by inw, dd")
+    @Query("select dd from DeliveryDetails dd join dd.instructions ins join ins.inwardId inw where dd.isDeleted is false and " + COMPANY_JPQL + " and ins.deliveryDetails is not null group by inw, dd")
     public List<DeliveryDetails> findAllDeliveries();
     
-    @Query("select ins from Instruction ins left join fetch ins.parentInstruction inner join fetch ins.deliveryDetails dd where dd.deliveryId = :deliveryId")
+    @Query("select ins from Instruction ins left join fetch ins.parentInstruction inner join fetch ins.deliveryDetails dd where dd.deliveryId = :deliveryId and " + COMPANY_PACKET)
     List<Instruction> findInstructionsByDeliveryId(@Param("deliveryId")Integer deliveryId);//delete delivery
 
 //    @Query("select sum(ins.actualWeight) from Instruction ins where ins.inwardId.inwardEntryId = :inwardId group by ins.inwardId")
-    @Query("select ins.actualWeight from Instruction ins where ins.inwardId.inwardEntryId = :inwardId and instructionId = :instructionId")
+    @Query("select ins.actualWeight from Instruction ins where ins.inwardId.inwardEntryId = :inwardId and ins.instructionId = :instructionId and " + COMPANY_PACKET)
     public Float findInstructionByInwardIdAndInstructionId(@Param("inwardId")Integer inwardId, @Param("instructionId")Integer instructionId);
 
 	@Modifying
@@ -58,7 +65,7 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 	public void updateS3DCPDF(@Param("deliveryId") Integer deliveryId, @Param("url") String url);
 
     @Query("select distinct dd.deliveryId, ins.inwardId.coilNumber from DeliveryDetails dd join dd.instructions ins join ins.inwardId inw "
-    		+ " where dd.isDeleted is false and ins.deliveryDetails is not null and dd.tallyStatus='PENDING' "
+    		+ " where dd.isDeleted is false and " + COMPANY_JPQL + " and ins.deliveryDetails is not null and dd.tallyStatus='PENDING' "
     		+ " order by dd.deliveryId desc ")
 	public Page<DeliveryDetails> findAllDeliveriesForBillingNew(Pageable pageable);
     
@@ -71,7 +78,7 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			"WHERE dc.isdeleted=0 and \r\n" + 
 			"    party.npartyid = inward.npartyid\r\n" + 
 			"        AND inward.inwardentryid = instr.inwardid\r\n" + 
-			"        AND instr.deliveryid = dc.deliveryid and dc.tally_status='PENDING' order by dc.deliveryid desc", nativeQuery = true)
+			"        AND instr.deliveryid = dc.deliveryid and dc.tally_status='PENDING' and " + COMPANY_DC + " order by dc.deliveryid desc", nativeQuery = true)
 	public List<Object[]> findAllDeliveriesForBilling(Pageable pageable);
 
     @Query(value="SELECT DISTINCT instructionid, dc.deliveryid, DATE_FORMAT( dc.createdon, '%d-%m-%Y') ,\r\n " + 
@@ -105,12 +112,13 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
     		"    product_tbl_delivery_details dc  \r\n" + 
     		" WHERE party.npartyid = inward.npartyid  " + 
     		"        AND inward.inwardentryid = instr.inwardid \r\n" + 
-    		"        AND instr.deliveryid = dc.deliveryid and dc.deliveryid in (:dcIDs) \r\n", nativeQuery = true)
+    		"        AND instr.deliveryid = dc.deliveryid and dc.deliveryid in (:dcIDs) and " + COMPANY_DC, nativeQuery = true)
     public List<Object[]> billingInvoiceList(@Param("dcIDs") List<Integer> dcIDs);
     
     @Modifying
    	@Transactional
-   	@Query("update DeliveryDetails dc set dc.tallyStatus = 'COMPLETED', dc.tallyDate = CURRENT_TIMESTAMP where dc.deliveryId in (:dcList) ")
+   	@Query("update DeliveryDetails dc set dc.tallyStatus = 'COMPLETED', dc.tallyDate = CURRENT_TIMESTAMP where dc.deliveryId in (:dcList) and "
+    		+ " (" + CompanyFilter.ID + " = 0 or dc.companyId is null or dc.companyId = " + CompanyFilter.ID + ") ")
    	public void updateTallyStatus(@Param("dcList") List<Integer> dcList);
 
 	/**
@@ -122,7 +130,7 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			+ " ROUND(SUM(IFNULL(ins.actualweight, ins.plannedweight)), 3) total_weight "
 			+ " FROM product_instruction ins "
 			+ " JOIN product_tblinwardentry inw ON inw.inwardentryid = ins.inwardid "
-			+ " WHERE ins.deliveryid = :deliveryId AND IFNULL(ins.isdeleted, 0) = 0 "
+			+ " WHERE ins.deliveryid = :deliveryId AND " + COMPANY_INS + " AND IFNULL(ins.isdeleted, 0) = 0 "
 			+ " GROUP BY inw.inwardentryid, inw.coilnumber, inw.customerbatchid "
 			+ " ORDER BY inw.inwardentryid", nativeQuery = true)
 	List<Object[]> getCoilWisePacketSummaryByDeliveryId(@Param("deliveryId") Integer deliveryId);
@@ -134,7 +142,7 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			+ " ROUND(SUM(IFNULL(ins.actualweight, ins.plannedweight)), 3) total_weight "
 			+ " FROM product_instruction ins "
 			+ " JOIN product_tblinwardentry inw ON inw.inwardentryid = ins.inwardid "
-			+ " WHERE ins.instructionid IN (:instructionIds) AND IFNULL(ins.isdeleted, 0) = 0 "
+			+ " WHERE ins.instructionid IN (:instructionIds) AND " + COMPANY_INS + " AND IFNULL(ins.isdeleted, 0) = 0 "
 			+ " GROUP BY inw.inwardentryid, inw.coilnumber, inw.customerbatchid "
 			+ " ORDER BY inw.inwardentryid", nativeQuery = true)
 	List<Object[]> getCoilWisePacketSummaryByInstructionIds(@Param("instructionIds") List<Integer> instructionIds);
@@ -158,12 +166,12 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			+ " join product_instruction ins on ins.deliveryid = dc.deliveryid"
 			+ " join product_tblinwardentry inw on inw.inwardentryid = ins.inwardid"
 			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
-			+ " where ifnull(dc.isdeleted, 0) = 0"
+			+ " where ifnull(dc.isdeleted, 0) = 0 and " + COMPANY_DC
 			+ DC_LIST_FILTERS;
 
 	/** DCs that have at least one packet matching the list filters (same DCs as DC_LIST_FROM, one row each). */
 	String DC_HAS_MATCHING_PACKET = " from product_tbl_delivery_details dc"
-			+ " where ifnull(dc.isdeleted, 0) = 0"
+			+ " where ifnull(dc.isdeleted, 0) = 0 and " + COMPANY_DC
 			// NO_SEMIJOIN: otherwise MySQL materializes every delivered packet (~380k rows) before checking any DC;
 			// as a per-DC check it uses the product_instruction.deliveryid index
 			+ " and exists (select /*+ NO_SEMIJOIN() */ 1 from product_instruction ins"
@@ -228,7 +236,7 @@ public interface DeliveryDetailsRepository extends JpaRepository<DeliveryDetails
 			+ " join product_tblinwardentry inw on inw.inwardentryid = ins.inwardid"
 			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
 			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
-			+ " where dc.deliveryid in (:deliveryIdList)"
+			+ " where dc.deliveryid in (:deliveryIdList) and " + COMPANY_DC
 			+ " group by dc.deliveryid, dc.vehicleno, dc.packing_rate_id, dc.lamination_id, dc.totalweight, dc.createdby, dc.updatedby,"
 			+ " dc.createdon, dc.updatedon, dc.customerInvoiceNo, dc.customerInvoiceDate, dc.isdeleted", nativeQuery = true)
 	List<Object[]> getDeliveryDetails(@Param("deliveryIdList") List<Integer> deliveryIdList);

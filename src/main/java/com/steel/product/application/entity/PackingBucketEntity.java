@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -20,7 +21,7 @@ import java.util.Set;
 @Data
 @ToString
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
-public class PackingBucketEntity {
+public class PackingBucketEntity implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -53,6 +54,9 @@ public class PackingBucketEntity {
 	@Column(name = "updated_on")
 	@UpdateTimestamp
 	private Date updatedOn;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 	public static PackingBucketResponse valueOf(PackingBucketEntity entity) {
 		PackingBucketResponse dtoResponse = new PackingBucketResponse();

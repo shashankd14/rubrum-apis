@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.steel.product.application.dto.material.MaterialResponseDetailsDto;
 import com.steel.product.application.dto.material.MaterialResponseDto;
 
@@ -10,7 +11,7 @@ import java.util.stream.Collectors;
 
 @Entity
 @Table(name = "product_tblmatdescription")
-public class Material {
+public class Material implements CompanyOwned {
 	
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -51,6 +52,9 @@ public class Material {
 
 	@Column(name = "material_Code")
 	private String materialCode;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 	public int getMatId() {
 		return this.matId;
@@ -165,4 +169,11 @@ public class Material {
 		return materialResponseDetailsDto;
 	}
 
+	public Integer getCompanyId() {
+		return this.companyId;
+	}
+
+	public void setCompanyId(Integer companyId) {
+		this.companyId = companyId;
+	}
 }

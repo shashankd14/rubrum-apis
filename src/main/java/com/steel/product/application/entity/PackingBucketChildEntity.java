@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import lombok.Data;
 import lombok.ToString;
 
@@ -12,7 +13,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 @Data
 @ToString
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
-public class PackingBucketChildEntity {
+public class PackingBucketChildEntity implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -25,6 +26,9 @@ public class PackingBucketChildEntity {
 	@ManyToOne(fetch = FetchType.LAZY)
 	@JoinColumn(name = "item_id")
 	private PackingItemEntity itemEntity=new PackingItemEntity();
+
+	@Column(name = "company_id")
+	private Integer companyId;
 	
 	
 

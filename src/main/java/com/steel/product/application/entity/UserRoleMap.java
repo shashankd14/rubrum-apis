@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import java.io.Serializable;
 
 import javax.persistence.Column;
@@ -21,7 +22,7 @@ import lombok.Setter;
 @Setter
 @Entity
 @Table(name = "ADMIN_USER_ROLE_MAPPING")
-public class UserRoleMap implements Serializable {
+public class UserRoleMap implements Serializable, CompanyOwned {
 
 	private static final long serialVersionUID = 1L;
 
@@ -40,5 +41,8 @@ public class UserRoleMap implements Serializable {
 
 	@Column(name = "user_id", insertable = false, updatable = false)
 	private int userId;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 }

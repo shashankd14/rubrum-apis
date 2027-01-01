@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.FetchType;
@@ -12,7 +13,7 @@ import javax.persistence.Table;
 
 @Entity
 @Table(name = "product_tblinwarddocs")
-public class InwardDoc {
+public class InwardDoc implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -25,6 +26,9 @@ public class InwardDoc {
 	@ManyToOne(fetch = FetchType.EAGER)
 	@JoinColumn(name = "inwardid")
 	private InwardEntry inwardEntry;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 	public int getDocId() {
 		return docId;
@@ -55,4 +59,11 @@ public class InwardDoc {
 		return "InwardDoc [docId=" + docId + ", docUrl=" + docUrl + ", inwardEntry=" + inwardEntry + "]";
 	}
 
+	public Integer getCompanyId() {
+		return this.companyId;
+	}
+
+	public void setCompanyId(Integer companyId) {
+		this.companyId = companyId;
+	}
 }

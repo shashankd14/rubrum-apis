@@ -1,5 +1,6 @@
 package com.steel.product.application.dao;
 
+import com.steel.product.application.company.CompanyFilter;
 import com.steel.product.application.entity.PartDetails;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
@@ -14,9 +15,13 @@ import javax.transaction.Transactional;
 @Repository
 public interface PartDetailsRepository extends JpaRepository<PartDetails, Long> {
 
-	List<PartDetails> getByPartDetailsId(String partDetailsId);
+	// own company, or no company (see CompanyFilter)
+	String COMPANY = " (" + CompanyFilter.ID + " = 0 or pd.companyId is null or pd.companyId = " + CompanyFilter.ID + ") ";
 
-	@Query("select pd from PartDetails pd left join fetch pd.instructions ins left join fetch ins.inwardId where pd.partDetailsId = :partDetailsId")
+	@Query("select pd from PartDetails pd where pd.partDetailsId = :partDetailsId and " + COMPANY)
+	List<PartDetails> getByPartDetailsId(@Param("partDetailsId") String partDetailsId);
+
+	@Query("select pd from PartDetails pd left join fetch pd.instructions ins left join fetch ins.inwardId where pd.partDetailsId = :partDetailsId and " + COMPANY)
 	public List<PartDetails> findAllByPartDetailsId(@Param("partDetailsId") String partDetailsId);
 
 	@Modifying

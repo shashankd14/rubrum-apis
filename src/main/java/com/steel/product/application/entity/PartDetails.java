@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.CreationTimestamp;
@@ -16,7 +17,7 @@ import java.util.Set;
 @Getter
 @Entity
 @Table(name = "product_part_details")
-public class PartDetails {
+public class PartDetails implements CompanyOwned {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -68,6 +69,9 @@ public class PartDetails {
 
     @Column(name = "label_updated_time")
     private Date labelUpdatedTime;
+
+    @Column(name = "company_id")
+    private Integer companyId;
 
     public void addInstruction(Instruction instruction) {
         if (this.instructions == null) {

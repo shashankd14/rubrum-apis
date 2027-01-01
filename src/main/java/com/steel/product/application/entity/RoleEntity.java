@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import java.io.Serializable;
 import java.util.Date;
 import java.util.List;
@@ -21,7 +22,7 @@ import lombok.Setter;
 @Setter
 @Entity
 @Table(name = "ADMIN_ROLE")
-public class RoleEntity implements Serializable{
+public class RoleEntity implements Serializable, CompanyOwned {
 	
 	
 	private static final long serialVersionUID = 1L;
@@ -52,6 +53,9 @@ public class RoleEntity implements Serializable{
 
 	@OneToMany(mappedBy = "role", cascade = CascadeType.ALL)
 	private List<RolePermissionMap> permissions;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 
 }

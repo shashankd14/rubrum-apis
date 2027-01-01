@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
@@ -14,7 +15,7 @@ import java.util.Date;
 @Entity
 @Table(name = "addtnl_price_master")
 @Data
-public class AdditionalPriceMasterEntity {
+public class AdditionalPriceMasterEntity implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -52,6 +53,9 @@ public class AdditionalPriceMasterEntity {
 	@Column(name = "updated_on")
 	@UpdateTimestamp
 	private Date updatedOn;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 	public static AdditionalPriceMasterResponse valueOf(AdditionalPriceMasterEntity entity){
 		AdditionalPriceMasterResponse dtoResponse = new AdditionalPriceMasterResponse();

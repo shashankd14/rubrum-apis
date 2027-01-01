@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
@@ -15,7 +16,7 @@ import java.util.Date;
 @Data
 @ToString
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
-public class KQPPartyTemplateEntity {
+public class KQPPartyTemplateEntity implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -75,6 +76,9 @@ public class KQPPartyTemplateEntity {
 	@Column(name = "updated_on")
 	@UpdateTimestamp
 	private Date updatedOn;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 	public static KQPPartyMappingResponse valueOf(KQPPartyTemplateEntity entity) {
 		KQPPartyMappingResponse dtoResponse = new KQPPartyMappingResponse();

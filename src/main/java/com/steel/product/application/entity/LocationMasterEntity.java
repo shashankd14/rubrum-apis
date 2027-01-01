@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import java.util.List;
 
 import javax.persistence.*;
@@ -12,7 +13,7 @@ import lombok.Data;
 @Entity
 @Data
 @Table(name = "location_master")
-public class LocationMasterEntity {
+public class LocationMasterEntity implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -55,6 +56,9 @@ public class LocationMasterEntity {
 	@JsonManagedReference(value = "party-inward")
 	@OneToMany(mappedBy = "party")
 	private List<InwardEntry> inwardEntry;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 	public static LocationMasterDto valueOf(LocationMasterEntity entity) {
 		LocationMasterDto dto = new LocationMasterDto();

@@ -1,11 +1,12 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import javax.persistence.*;
 import java.util.List;
 
 @Entity
 @Table(name = "product_rates")
-public class Rates {
+public class Rates implements CompanyOwned {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -41,6 +42,9 @@ public class Rates {
 
     @Column(name = "lamination_charges")
     private float laminationCharges;
+
+    @Column(name = "company_id")
+    private Integer companyId;
 
     public int getRateId() {
         return rateId;
@@ -120,5 +124,13 @@ public class Rates {
 
     public void setMaterialType(Material materialType) {
         this.materialType = materialType;
+    }
+
+    public Integer getCompanyId() {
+        return this.companyId;
+    }
+
+    public void setCompanyId(Integer companyId) {
+        this.companyId = companyId;
     }
 }

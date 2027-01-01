@@ -1,5 +1,6 @@
 package com.steel.product.application.dao;
 
+import com.steel.product.application.company.CompanyFilter;
 import com.steel.product.application.entity.InwardEntry;
 
 import org.springframework.data.domain.Page;
@@ -23,19 +24,30 @@ import static org.hibernate.jpa.QueryHints.HINT_PASS_DISTINCT_THROUGH;
 @Repository
 public interface InwardEntryRepository extends JpaRepository<InwardEntry, Integer> {
 
+	// own company, or no company (see CompanyFilter)
+	String COMPANY_P = " (" + CompanyFilter.ID + " = 0 or p.company_id is null or p.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_I = " (" + CompanyFilter.ID + " = 0 or i.company_id is null or i.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_S = " (" + CompanyFilter.ID + " = 0 or s.company_id is null or s.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_S2 = " (" + CompanyFilter.ID + " = 0 or s2.company_id is null or s2.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_JPQL = " (" + CompanyFilter.ID + " = 0 or inw.companyId is null or inw.companyId = " + CompanyFilter.ID + ") ";
+	String COMPANY_INW = " (" + CompanyFilter.ID + " = 0 or inw.company_id is null or inw.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_INWARD = " (" + CompanyFilter.ID + " = 0 or inward.company_id is null or inward.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_PARENT = " (" + CompanyFilter.ID + " = 0 or parent.company_id is null or parent.company_id = " + CompanyFilter.ID + ") ";
+	String COMPANY_TABLE = " (" + CompanyFilter.ID + " = 0 or product_tblinwardentry.company_id is null or product_tblinwardentry.company_id = " + CompanyFilter.ID + ") ";
+
 	/**
 	 * Loads the coil with SELECT ... FOR UPDATE, so two requests planning on the same coil
 	 * run one after the other instead of overwriting each other's fpresent / available length.
 	 * Must be called inside a transaction; the lock is released at commit / rollback.
 	 */
 	@org.springframework.data.jpa.repository.Lock(javax.persistence.LockModeType.PESSIMISTIC_WRITE)
-	@Query("select inw from InwardEntry inw where inw.inwardEntryId = :inwardId")
+	@Query("select inw from InwardEntry inw where inw.inwardEntryId = :inwardId and " + COMPANY_JPQL)
 	Optional<InwardEntry> findByIdForUpdate(@Param("inwardId") Integer inwardId);
 
-    @Query(nativeQuery = true, value = "select * from product_tblinwardentry where nPartyId= :partyId order by dReceivedDate ")
+    @Query(nativeQuery = true, value = "select * from product_tblinwardentry where nPartyId= :partyId and " + COMPANY_TABLE + " order by dReceivedDate ")
     List<InwardEntry> getInwardEntriesByPartyId(@Param("partyId") Integer paramInteger);
 
-    @Query("select inw from InwardEntry inw where 1=1 "
+    @Query("select inw from InwardEntry inw where " + COMPANY_JPQL
             + "and (inw.coilNumber like %:searchText% or inw.customerBatchId like %:searchText% or inw.customerInvoiceNo like %:searchText% or inw.party.partyName like %:searchText% ) "
             + "and (:partyIds IS NULL OR inw.party.nPartyId IN :partyIds) "
             + "and (:locationIds IS NULL OR inw.location.locationId IN :locationIds) ")
@@ -44,7 +56,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
             @Param("locationIds") List<Integer> locationIds, 
             Pageable pageable);
     
-	@Query("select inw from InwardEntry inw where 1=1 and (inw.coilNumber like %:searchText% or "
+	@Query("select inw from InwardEntry inw where " + COMPANY_JPQL + " and (inw.coilNumber like %:searchText% or "
 			+ " inw.customerBatchId like %:searchText% or inw.customerInvoiceNo like %:searchText% or inw.party.partyName like %:searchText% ) "
 			+ " and (:partyIds IS NULL OR inw.party.nPartyId IN :partyIds) "
 			+ " and (:locationIds IS NULL OR inw.location.locationId IN :locationIds) ")
@@ -54,46 +66,46 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			Pageable pageable);
 
     @Query(nativeQuery = true, value = "select coalesce(sum(in_stock_weight), 0), coalesce(sum(fpresent), 0) "
-            + "from product_tblinwardentry where npartyid = :partyId")
+            + "from product_tblinwardentry where npartyid = :partyId and " + COMPANY_TABLE)
     List<Object[]> getPartyWeightTotals(@Param("partyId") Integer partyId);
 
-    @Query("select inw from InwardEntry inw order by inwardEntryId desc")
+    @Query("select inw from InwardEntry inw where " + COMPANY_JPQL + " order by inwardEntryId desc")
     List<InwardEntry> findAll();
 
-    @Query(nativeQuery = true, value = "SELECT coilNumber FROM product_tblinwardentry WHERE coilNumber = :coilNumber limit 1")
+    @Query(nativeQuery = true, value = "SELECT coilNumber FROM product_tblinwardentry WHERE coilNumber = :coilNumber and " + COMPANY_TABLE + " limit 1")
     String isCoilNumberPresent(@Param("coilNumber") String paramString);
 
-    @Query(nativeQuery = true, value = "SELECT batchnumber FROM product_tblinwardentry WHERE batchnumber = :batchnumber limit 1")
+    @Query(nativeQuery = true, value = "SELECT batchnumber FROM product_tblinwardentry WHERE batchnumber = :batchnumber and " + COMPANY_TABLE + " limit 1")
     String isBatchNoPresent(@Param("batchnumber") String batchnumber);
 
-    @Query(nativeQuery = true, value = "SELECT customerbatchid FROM product_tblinwardentry WHERE customerbatchid = :customerbatchid limit 1")
+    @Query(nativeQuery = true, value = "SELECT customerbatchid FROM product_tblinwardentry WHERE customerbatchid = :customerbatchid and " + COMPANY_TABLE + " limit 1")
     String isCustomerBatchIdPresent(@Param("customerbatchid") String customerbatchId);
 
-    @Query("select inw from InwardEntry inw left join fetch inw.instructions ins where inw.coilNumber = :coilNumber order by ins.instructionId asc")
+    @Query("select inw from InwardEntry inw left join fetch inw.instructions ins where inw.coilNumber = :coilNumber and " + COMPANY_JPQL + " order by ins.instructionId asc")
     <T> Optional<InwardEntry> findByCoilNumber(@Param("coilNumber")String coilNumber);
 
-    @Query("select DISTINCT(inw) from InwardEntry inw join fetch inw.party join fetch inw.material join fetch inw.materialGrade join fetch inw.instructions ins join fetch ins.deliveryDetails dd where dd is not null" +
+    @Query("select DISTINCT(inw) from InwardEntry inw join fetch inw.party join fetch inw.material join fetch inw.materialGrade join fetch inw.instructions ins join fetch ins.deliveryDetails dd where dd is not null and " + COMPANY_JPQL +
             " and ins.instructionId in :instructionIds and" +
             " ins.status.statusId = 4 order by ins.instructionId asc")
     public List<InwardEntry> findDeliveryItemsByInstructionIds(@Param("instructionIds")List<Integer> instructionIds);
 
-    @Query("select inw from InwardEntry inw join fetch inw.party join fetch inw.material join fetch inw.materialGrade where inw.inwardEntryId = :inwardId")
+    @Query("select inw from InwardEntry inw join fetch inw.party join fetch inw.material join fetch inw.materialGrade where inw.inwardEntryId = :inwardId and " + COMPANY_JPQL)
     public Optional<InwardEntry> findById(@Param("inwardId")Integer inwardId);
 
-    @Query("select inw from InwardEntry inw join fetch inw.party join fetch inw.material join fetch inw.materialGrade join fetch inw.instructions ins join fetch ins.childInstructions")
+    @Query("select inw from InwardEntry inw join fetch inw.party join fetch inw.material join fetch inw.materialGrade join fetch inw.instructions ins join fetch ins.childInstructions where " + COMPANY_JPQL)
     List<InwardEntry> findAllInwards();
 
     @Query("select distinct inw from InwardEntry inw left join fetch inw.party party left join fetch inw.material mat " +
             "left join fetch inw.materialGrade matG left join fetch inw.instructions ins left join fetch ins.packetClassification " +
-            "where party.nPartyId = :partyId and inw.isDeleted is false and inw.status < 4 and inw.inStockWeight > 0 and ins.groupId is null " +
-            "or ins is null order by inw.inwardEntryId")
+            "where " + COMPANY_JPQL + " and (party.nPartyId = :partyId and inw.isDeleted is false and inw.status < 4 and inw.inStockWeight > 0 and ins.groupId is null " +
+            "or ins is null) order by inw.inwardEntryId")
     @QueryHints(value = {
             @QueryHint(name = HINT_FETCH_SIZE, value = "10"),
             @QueryHint(name = HINT_PASS_DISTINCT_THROUGH,value = "false")
     })
     List<InwardEntry> findInwardByPartyId(Integer partyId);
 
-    @Query(value="SELECT DISTINCT part.part_details_id, part.pdf_s3_url FROM product_part_details part INNER JOIN product_instruction ins ON part.id = ins.part_details_id INNER JOIN product_tblinwardentry inward ON ins.inwardid = inward.inwardentryid WHERE part.is_deleted = 0 and ins.inwardid = :inwardId", nativeQuery = true)
+    @Query(value="SELECT DISTINCT part.part_details_id, part.pdf_s3_url FROM product_part_details part INNER JOIN product_instruction ins ON part.id = ins.part_details_id INNER JOIN product_tblinwardentry inward ON ins.inwardid = inward.inwardentryid WHERE part.is_deleted = 0 and ins.inwardid = :inwardId and " + COMPANY_INWARD, nativeQuery = true)
     List<Object[]> getPlanPDFs(@Param("inwardId") Integer inwardId);
 
 	@Modifying
@@ -101,22 +113,23 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	@Query("update InwardEntry set pdfS3Url=:url where inwardEntryId= :inwardId ")
 	public void updateS3InwardPDF(@Param("inwardId") Integer inwardId, @Param("url") String url);
 
-    @Query(nativeQuery = true, value = "SELECT pdf_s3_url FROM product_tblinwardentry WHERE inwardentryid = :inwardId")
+    @Query(nativeQuery = true, value = "SELECT pdf_s3_url FROM product_tblinwardentry WHERE inwardentryid = :inwardId and " + COMPANY_TABLE)
     public String getS3URL(@Param("inwardId") Integer inwardId);
 
-    @Query(nativeQuery = true, value = "SELECT labelpdf_s3_url FROM product_tblinwardentry WHERE inwardentryid = :inwardId")
+    @Query(nativeQuery = true, value = "SELECT labelpdf_s3_url FROM product_tblinwardentry WHERE inwardentryid = :inwardId and " + COMPANY_TABLE)
     public String getLabelS3URL(@Param("inwardId") Integer inwardId);
     
    // @Query(nativeQuery = true, value = "SELECT qrcode_s3_url FROM product_tblinwardentry WHERE inwardentryid = :inwardId")
    // public String getQRCodeS3URL(@Param("inwardId") Integer inwardId);
     
-    @Query(nativeQuery = true, value = "SELECT qrcode_editfinish_s3_url FROM product_tblinwardentry WHERE inwardentryid = :inwardId")
+    @Query(nativeQuery = true, value = "SELECT qrcode_editfinish_s3_url FROM product_tblinwardentry WHERE inwardentryid = :inwardId and " + COMPANY_TABLE)
     public String getQRCodeEditFinishS3URL(@Param("inwardId") Integer inwardId);
 
-    @Query("select distinct pd from DeliveryDetails pd join fetch pd.instructions ins join ins.inwardId where pd.isDeleted is false and ins.inwardId.inwardEntryId= :inwardId")
+    @Query("select distinct pd from DeliveryDetails pd join fetch pd.instructions ins join ins.inwardId inw where " + COMPANY_JPQL + " and pd.isDeleted is false and ins.inwardId.inwardEntryId= :inwardId")
     List<Object[]> getDCPDFs(@Param("inwardId") Integer inwardId);
     
-    @Query("select distinct pd from DeliveryDetails pd where pd.isDeleted is false and pd.deliveryId in :dcidsList")
+    @Query("select distinct pd from DeliveryDetails pd where pd.isDeleted is false and pd.deliveryId in :dcidsList and "
+    		+ " (" + CompanyFilter.ID + " = 0 or pd.companyId is null or pd.companyId = " + CompanyFilter.ID + ") ")
     List<Object[]> getDCALLPDFs( @Param("dcidsList") List<Integer> dcidsList);
 
 	//@Query("select inw from InwardEntry inw where inw.status.statusId=2 and (inw.coilNumber like %:searchText% or inw.customerBatchId like %:searchText% or "
@@ -124,7 +137,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	//Page<InwardEntry> findAllWIP(@Param("searchText") String searchText, @Param("partyId") int partyId, Pageable pageable);
     
 	@Query("select inw from InwardEntry inw where"
-			+ " inw.status.statusId=2 and (inw.coilNumber like %:searchText% or inw.customerBatchId like %:searchText% or inw.customerInvoiceNo like %:searchText% or inw.party.partyName like %:searchText% ) "
+			+ " inw.status.statusId=2 and " + COMPANY_JPQL + " and (inw.coilNumber like %:searchText% or inw.customerBatchId like %:searchText% or inw.customerInvoiceNo like %:searchText% or inw.party.partyName like %:searchText% ) "
 			+ " and (:partyIds IS NULL OR inw.party.nPartyId IN :partyIds) "
 			+ " and (:locationIds IS NULL OR inw.location.locationId IN :locationIds) "
 			+ "order by inwardEntryId desc")
@@ -147,7 +160,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " SELECT distinct inwardentryid as inwardid, child.status as stts, "
 			+ " (SELECT count(distinct inss.instructionid) cnt FROM product_instruction inss where inss.inwardid=parent.inwardentryid  and status!=4 and inss.parentgroupid=child.groupid) as siltcutcnt  "
 			+ " FROM product_tblinwardentry parent, product_instruction child  "
-			+ " where child.isdeleted=0 and parent.inwardentryid = child.inwardid ) a  where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END and inwardid=:inwardId ";
+			+ " where child.isdeleted=0 and " + COMPANY_PARENT + " and parent.inwardentryid = child.inwardid ) a  where 1=1 AND CASE WHEN siltcutcnt >0 THEN 1=2 ELSE 1=1 END and inwardid=:inwardId ";
 
 	@Query(value = GET_INWARD_DETAILS, nativeQuery = true)
 	public List<Object[]> getCoilStatus(@Param("inwardId") Integer inwardId);
@@ -162,7 +175,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			" (select company_name from product_company_details where company_id=1) compname, " +
 			" (select email from product_company_details where company_id=1) email, " +
 			" CASE WHEN inward_type = 'Sheet' THEN 'FG' else 'RM' END AS inward_type " +
-			" FROM product_tblinwardentry inward WHERE inwardentryid=:inwardId ", nativeQuery = true)
+			" FROM product_tblinwardentry inward WHERE inwardentryid=:inwardId and " + COMPANY_INWARD, nativeQuery = true)
 	List<Object[]> getQRCodeDetails(@Param("inwardId") Integer inwardId);
 
 	@Modifying
@@ -180,7 +193,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	@Query("update InwardEntry set labelpdfS3Url=:url where inwardEntryId= :inwardId ")
 	public void updateS3InwardLabelPDF(@Param("inwardId") Integer inwardId, @Param("url") String url);
 
-	@Query(value = "SELECT DISTINCT part.part_details_id, part.labelpdf_wip_s3_url, part.labelpdf_fg_s3_url, label_updated_time FROM product_part_details part INNER JOIN product_instruction ins ON part.id = ins.part_details_id INNER JOIN product_tblinwardentry inward ON ins.inwardid = inward.inwardentryid WHERE ins.inwardid = :inwardId", nativeQuery = true)
+	@Query(value = "SELECT DISTINCT part.part_details_id, part.labelpdf_wip_s3_url, part.labelpdf_fg_s3_url, label_updated_time FROM product_part_details part INNER JOIN product_instruction ins ON part.id = ins.part_details_id INNER JOIN product_tblinwardentry inward ON ins.inwardid = inward.inwardentryid WHERE ins.inwardid = :inwardId and " + COMPANY_INWARD, nativeQuery = true)
 	public List<Object[]> getLabels(@Param("inwardId") Integer inwardId);
 	
 	/*
@@ -207,11 +220,11 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_status inwstts on inwstts.statusid = inward.vstatus"
 			+ " left join product_status pktstts on pktstts.statusid = instr.status"
 			+ " left join admin_user usr on usr.user_id = inward.createdby"
-			+ " where instr.enduser_tag_id = :endUserTagId"
+			+ " where instr.enduser_tag_id = :endUserTagId and " + COMPANY_INWARD
 			+ " ) inward where 1=1 ",
 		countQuery = "select count(instr.instructionid) from product_tblinwardentry inward"
 			+ " join product_instruction instr on instr.inwardid = inward.inwardentryid"
-			+ " where instr.enduser_tag_id = :endUserTagId",
+			+ " where instr.enduser_tag_id = :endUserTagId and " + COMPANY_INWARD,
 		nativeQuery = true)
 	Page<Object[]> findAllEndUserTagWiseData(@Param("endUserTagId") Integer endUserTagId, Pageable pageable);
 
@@ -227,7 +240,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
 			+ " left join product_status stts on stts.statusid = inw.vstatus"
 			+ " left join product_enduser_tags eut on eut.tag_id = inw.enduser_tag_id"
-			+ " where ifnull(inw.isdeleted, 0) = 0"
+			+ " where ifnull(inw.isdeleted, 0) = 0 and " + COMPANY_INW
 			+ " and (:searchText = '' or inw.coilnumber like concat('%', :searchText, '%') or inw.customerbatchid like concat('%', :searchText, '%')"
 			+ " or inw.customerinvoiceno like concat('%', :searchText, '%') or party.partyname like concat('%', :searchText, '%')"
 			+ " or mat.vdescription like concat('%', :searchText, '%'))"
@@ -307,7 +320,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " left join product_process proc on proc.processid = child.processid"
 			+ " left join product_packet_classification cls on cls.classification_id = child.packet_classification_id"
 			+ " left join product_enduser_tags tag on tag.tag_id = child.enduser_tag_id"
-			+ " where parent.inwardentryid in (:inwardIdList)"
+			+ " where parent.inwardentryid in (:inwardIdList) and " + COMPANY_PARENT
 			+ " order by field(parent.inwardentryid, :inwardIdList), child.instructionid", nativeQuery = true)
 	List<Object[]> partyWiseListDetails(@Param("inwardIdList") List<Integer> inwardIdList);
 
@@ -316,7 +329,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	@Query("update InwardEntry set coilSeq=:coilseq where inwardEntryId= :inwardId ")
 	public void updateStockTrasferSeq(@Param("inwardId") Integer inwardId, @Param("coilseq") Integer coilseq);
 
-	@Query("select inw from InwardEntry inw where inw.deliveryId= :deliveryId ")
+	@Query("select inw from InwardEntry inw where inw.deliveryId= :deliveryId and " + COMPANY_JPQL)
 	public List<InwardEntry> findInwardByDeliveryId(@Param("deliveryId") Integer deliveryId);
 
 	// ---------------- WIP list (POST /wiplist) ----------------
@@ -331,7 +344,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ " join product_tblpartydetails party on party.npartyid = inw.npartyid"
 			+ " left join product_tblmatdescription mat on mat.nmatid = inw.nmatid"
 			+ " left join product_material_grades grade on grade.gradeid = inw.materialgradeid"
-			+ " where inw.isdeleted = 0"
+			+ " where inw.isdeleted = 0 and " + COMPANY_INW
 			+ " and (:partyIdsFlag = false or inw.npartyid in (:partyIds))"
 			+ " and (:locationIdsFlag = false or inw.location_id in (:locationIds)) "
 			// same rule as the packet query (WIP_PACKET_NOT_SPLIT): a packet slit/cut further is not WIP. Without it,
@@ -443,7 +456,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	@Query(value = WIP_PACKET_SELECT
 			+ " left join product_instruction child on child.inwardid = parent.inwardentryid and child.status = 2 and child.isdeleted = 0"
 			+ WIP_PACKET_LOOKUPS
-			+ " where parent.isdeleted = 0"
+			+ " where parent.isdeleted = 0 and " + COMPANY_PARENT
 			+ " and parent.inwardentryid in (:inwardIdList)"
 			+ WIP_PACKET_NOT_SPLIT
 			+ " order by FIELD(parent.inwardentryid, :inwardIdList), child.instructionid", nativeQuery = true)
@@ -452,7 +465,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 	@Query(value = WIP_PACKET_SELECT
 			+ " join product_instruction child on child.inwardid = parent.inwardentryid and child.status = 2 and child.isdeleted = 0"
 			+ WIP_PACKET_LOOKUPS
-			+ " where parent.isdeleted = 0"
+			+ " where parent.isdeleted = 0 and " + COMPANY_PARENT
 			+ " and child.instructionid = :planId"
 			+ WIP_PACKET_NOT_SPLIT, nativeQuery = true)
 	List<Object[]> wipListNewQueryWithPlanId(@Param("planId") String planId);
@@ -475,7 +488,7 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ "   when b.wipqty is not null then b.wipqty"
 			+ "   when exists (select 1 from product_tblinwardentry p"
 			+ "       join product_instruction c on c.inwardid = p.inwardentryid and c.status = 2 and c.isdeleted = 0"
-			+ "       where p.customerbatchid = s.customerbatchid"
+			+ "       where p.customerbatchid = s.customerbatchid and " + COMPANY_P
 			+ "       and not exists (select 1 from product_instruction x"
 			+ "           where x.inwardid = p.inwardentryid and x.parentgroupid = c.groupid and x.status != 4)) then 0"
 			+ "   else null"
@@ -485,17 +498,17 @@ public interface InwardEntryRepository extends JpaRepository<InwardEntry, Intege
 			+ "   select i.customerbatchid, sum(round(("
 			+ "       select sum(c.plannedweight) from product_tblinwardentry p"
 			+ "       join product_instruction c on c.inwardid = p.inwardentryid and c.status = 2 and c.isdeleted = 0"
-			+ "       where p.coilnumber = i.coilnumber"
+			+ "       where p.coilnumber = i.coilnumber and " + COMPANY_P
 			+ "       and not exists (select 1 from product_instruction x"
 			+ "           where x.inwardid = p.inwardentryid and x.parentgroupid = c.groupid and x.status != 4)"
 			+ "     ) / 1000, 3)) as wipqty"
 			+ "   from product_tblinwardentry i"
-			+ "   where i.vstatus = 2 and i.customerbatchid in ("
+			+ "   where i.vstatus = 2 and " + COMPANY_I + " and i.customerbatchid in ("
 			+ "       select s2.customerbatchid from product_tblinwardentry s2"
-			+ "       where s2.coilnumber in (:coilNumbers) and s2.vstatus != 4)"
+			+ "       where s2.coilnumber in (:coilNumbers) and s2.vstatus != 4 and " + COMPANY_S2 + ")"
 			+ "   group by i.customerbatchid"
 			+ " ) b on b.customerbatchid = s.customerbatchid"
-			+ " where s.coilnumber in (:coilNumbers) and s.vstatus != 4 and s.coilnumber <> ''", nativeQuery = true)
+			+ " where s.coilnumber in (:coilNumbers) and s.vstatus != 4 and s.coilnumber <> '' and " + COMPANY_S, nativeQuery = true)
 	List<Object[]> wipQtyByCoilNumbers(@Param("coilNumbers") List<String> coilNumbers);
 
 }

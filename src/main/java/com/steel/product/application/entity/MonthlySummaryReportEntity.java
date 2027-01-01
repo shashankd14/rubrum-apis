@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
@@ -17,7 +18,7 @@ import lombok.Setter;
 @Setter
 @Entity
 @Table(name = "monthly_summary_report")
-public class MonthlySummaryReportEntity {
+public class MonthlySummaryReportEntity implements CompanyOwned {
 
 	@Id
 	@Column(name = "id")
@@ -225,4 +226,7 @@ public class MonthlySummaryReportEntity {
 
 	@Column(name = "created_at", updatable = false)
 	private LocalDateTime createdAt;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 }

@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 import lombok.Data;
@@ -10,7 +11,7 @@ import java.util.Date;
 @Entity
 @Table(name = "yield_loss_ratio_master")
 @Data
-public class YieldLossRatioMasterEntity {
+public class YieldLossRatioMasterEntity implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -48,5 +49,8 @@ public class YieldLossRatioMasterEntity {
 	@Column(name = "updated_on")
 	@UpdateTimestamp
 	private Date updatedOn;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
 }

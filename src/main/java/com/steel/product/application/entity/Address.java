@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.steel.product.application.dto.address.AddressDto;
 
@@ -8,7 +9,7 @@ import java.util.Set;
 
 @Entity
 @Table(name = "product_address")
-public class Address {
+public class Address implements CompanyOwned {
   @Id
   @GeneratedValue(strategy = GenerationType.IDENTITY)
   @Column(name = "addressid")
@@ -33,6 +34,9 @@ public class Address {
   @JsonIgnore
   @OneToMany(mappedBy = "address2")
   private Set<Party> parties2;
+
+    @Column(name = "company_id")
+    private Integer companyId;
 
   public Set<Party> getParties1() {
     return parties1;
@@ -113,4 +117,12 @@ public class Address {
   public String toString() {
     return this.details+", "+this.city+", "+", "+this.state+" - "+this.pincode;
   }
+
+    public Integer getCompanyId() {
+        return this.companyId;
+    }
+
+    public void setCompanyId(Integer companyId) {
+        this.companyId = companyId;
+    }
 }

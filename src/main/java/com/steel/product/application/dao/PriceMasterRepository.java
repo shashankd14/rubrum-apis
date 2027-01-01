@@ -1,5 +1,6 @@
 package com.steel.product.application.dao;
 
+import com.steel.product.application.company.CompanyFilter;
 import com.steel.product.application.entity.PriceMasterEntity;
 
 import java.math.BigDecimal;
@@ -15,8 +16,11 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface PriceMasterRepository extends JpaRepository<PriceMasterEntity, Integer> {
 
+	// own company, or no company (see CompanyFilter)
+	String COMPANY = " (" + CompanyFilter.ID + " = 0 or pc.companyId is null or pc.companyId = " + CompanyFilter.ID + ") ";
+
 	@Query("select pc from PriceMasterEntity pc where pc.party.nPartyId = :partyId and pc.process.processId = :processId and "
-			+ " pc.matGrade.gradeId = :matGradeId and :rangeValue between pc.thicknessFrom and pc.thicknessTo")
+			+ " pc.matGrade.gradeId = :matGradeId and :rangeValue between pc.thicknessFrom and pc.thicknessTo and " + COMPANY)
 	List<PriceMasterEntity> validateRange(@Param("partyId") Integer partyId, @Param("processId") Integer processId,
 			@Param("matGradeId") Integer matGradeId, @Param("rangeValue") BigDecimal rangeValue);
 
@@ -24,7 +28,7 @@ public interface PriceMasterRepository extends JpaRepository<PriceMasterEntity, 
 			+ " pc.process.processId = :processId and "
 			+ " pc.matGrade.gradeId = :matGradeId and "
 			+ " pc.id != :priceId and "
-			+ " :rangeValue between pc.thicknessFrom and pc.thicknessTo")
+			+ " :rangeValue between pc.thicknessFrom and pc.thicknessTo and " + COMPANY)
 	List<PriceMasterEntity> validateRangeUpdate(@Param("partyId") Integer partyId,
 			@Param("processId") Integer processId, @Param("matGradeId") Integer matGradeId,
 			@Param("rangeValue") BigDecimal rangeValue, @Param("priceId") Integer priceId);
@@ -35,7 +39,7 @@ public interface PriceMasterRepository extends JpaRepository<PriceMasterEntity, 
             + " (SELECT gradeName from MaterialGrade mg where mg.gradeId= pc.matGrade.gradeId) as gradeName, "
             + " (SELECT mg.parentMaterial.description from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as description, "
             + " (SELECT mg.parentMaterial.matId from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as matId "
-			+ " from PriceMasterEntity pc where pc.id = :id")
+			+ " from PriceMasterEntity pc where pc.id = :id and " + COMPANY)
 	List<Object[]> findById1(@Param("id") Integer id);
 
 	@Query("select id, pc.party.nPartyId, pc.process.processId, pc.matGrade.gradeId, thicknessFrom, thicknessTo, price, createdBy, updatedBy, createdOn, updatedOn, "
@@ -44,7 +48,7 @@ public interface PriceMasterRepository extends JpaRepository<PriceMasterEntity, 
             + " (SELECT gradeName from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as gradeName, "
             + " (SELECT mg.parentMaterial.description from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as description, "
             + " (SELECT mg.parentMaterial.matId from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as matId "
-			+ " from PriceMasterEntity pc where pc.party.nPartyId =:partyId and pc.matGrade.gradeId=:matGradeId and pc.process.processId=:processId ")
+			+ " from PriceMasterEntity pc where pc.party.nPartyId =:partyId and pc.matGrade.gradeId=:matGradeId and pc.process.processId=:processId and " + COMPANY)
 	List<Object[]> findByPartyIdAndProcessIdAndMatGradeIdss(@Param("partyId") Integer partyId,
 			@Param("processId") Integer processId,
 			@Param("matGradeId") Integer matGradeId);
@@ -55,7 +59,7 @@ public interface PriceMasterRepository extends JpaRepository<PriceMasterEntity, 
             + " (SELECT gradeName from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as gradeName, "
             + " (SELECT mg.parentMaterial.description from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as description, "
             + " (SELECT mg.parentMaterial.matId from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as matId "
-			+ " from PriceMasterEntity pc")
+			+ " from PriceMasterEntity pc where " + COMPANY)
 	List<Object[]> findAll1();
 	
 	@Query("select id, pc.party.nPartyId, pc.process.processId, pc.matGrade.gradeId, thicknessFrom, thicknessTo, price, createdBy, updatedBy, createdOn, updatedOn, "
@@ -64,10 +68,10 @@ public interface PriceMasterRepository extends JpaRepository<PriceMasterEntity, 
             + " (SELECT gradeName from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as gradeName, "
             + " (SELECT mg.parentMaterial.description from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as description, "
             + " (SELECT mg.parentMaterial.matId from MaterialGrade mg where mg.gradeId=pc.matGrade.gradeId) as matId "
-			+ " from PriceMasterEntity pc where pc.party.nPartyId =:partyId ")
+			+ " from PriceMasterEntity pc where pc.party.nPartyId =:partyId and " + COMPANY)
 	List<Object[]> findAllDetails(@Param("partyId") Integer partyId);
 	
-	@Query("select pc from PriceMasterEntity pc where "
+	@Query("select pc from PriceMasterEntity pc where " + COMPANY + " and "
 			+ " ( pc.thicknessFrom = CASE WHEN :thicknesRange IS NOT NULL THEN :thicknesRange ELSE pc.thicknessFrom END or "
 			+ " pc.thicknessTo = CASE WHEN :thicknesRange IS NOT NULL THEN :thicknesRange ELSE pc.thicknessTo END ) and "
 			+ " ( pc.party.partyName like %:searchText% or "

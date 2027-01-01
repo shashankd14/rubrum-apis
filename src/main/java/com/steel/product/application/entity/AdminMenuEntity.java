@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import javax.persistence.Column;
 import javax.persistence.ColumnResult;
 import javax.persistence.ConstructorResult;
@@ -41,7 +42,7 @@ import lombok.Data;
     })
 @Table(name = "ADMIN_MENUS")
 @Data
-public class AdminMenuEntity {
+public class AdminMenuEntity implements CompanyOwned {
 
 	@Id
 	@Column(name = "menu_id", unique = true, nullable = false)
@@ -65,6 +66,9 @@ public class AdminMenuEntity {
 	
 	@Column(name="menukey")
 	private String menukey;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 	
 	
 	

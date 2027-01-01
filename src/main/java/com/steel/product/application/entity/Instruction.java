@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import com.steel.product.application.dto.instruction.InstructionResponseDto;
 import com.steel.product.application.dto.pdf.InstructionResponsePdfDto;
@@ -23,7 +24,7 @@ import java.util.stream.Collectors;
 @Getter
 @Setter
 @Table(name = "product_instruction")
-public class Instruction {
+public class Instruction implements CompanyOwned {
 
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -141,6 +142,9 @@ public class Instruction {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "part_Details_id")
     private PartDetails partDetails;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
     public void addChildInstruction(Instruction instruction) {
         this.getChildInstructions().add(instruction);

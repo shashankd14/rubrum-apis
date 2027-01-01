@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.steel.product.application.dto.delivery.DeliveryResponseDto;
 import org.hibernate.annotations.CreationTimestamp;
@@ -10,7 +11,7 @@ import java.util.*;
 
 @Entity
 @Table(name = "product_tbl_delivery_details")
-public class DeliveryDetails {
+public class DeliveryDetails implements CompanyOwned {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -71,6 +72,9 @@ public class DeliveryDetails {
     @OneToMany(mappedBy = "deliveryDetails", cascade = { CascadeType.PERSIST, CascadeType.MERGE, CascadeType.DETACH,
             CascadeType.REFRESH })
     private Set<Instruction> instructions;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 
     public void addInstruction(Instruction instruction){
         if(this.instructions == null){
@@ -251,6 +255,12 @@ public class DeliveryDetails {
 	public void setToLocationId(Integer toLocationId) {
 		this.toLocationId = toLocationId;
 	}
-    
-    
+
+	public Integer getCompanyId() {
+		return this.companyId;
+	}
+
+	public void setCompanyId(Integer companyId) {
+		this.companyId = companyId;
+	}
 }

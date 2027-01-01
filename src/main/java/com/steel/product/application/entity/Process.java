@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.steel.product.application.dto.process.ProcessDto;
 
 import javax.persistence.*;
@@ -7,7 +8,7 @@ import java.util.List;
 
 @Entity
 @Table(name = "product_process")
-public class Process {
+public class Process implements CompanyOwned {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -19,6 +20,9 @@ public class Process {
 
     @OneToMany(mappedBy = "process")
     private List<Rates> rates;
+
+    @Column(name = "company_id")
+    private Integer companyId;
 
     public int getProcessId() {
         return processId;
@@ -49,5 +53,13 @@ public class Process {
         processDto.setProcessId(process.getProcessId());
         processDto.setProcessName(process.getProcessName());
         return processDto;
+    }
+
+    public Integer getCompanyId() {
+        return this.companyId;
+    }
+
+    public void setCompanyId(Integer companyId) {
+        this.companyId = companyId;
     }
 }

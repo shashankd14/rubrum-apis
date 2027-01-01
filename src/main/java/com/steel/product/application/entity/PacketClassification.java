@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -11,7 +12,7 @@ import java.util.Set;
 
 @Entity
 @Table(name = "product_packet_classification")
-public class PacketClassification {
+public class PacketClassification implements CompanyOwned {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -32,6 +33,9 @@ public class PacketClassification {
     @Column(name = "updated_on")
     @UpdateTimestamp
     private Date updatedOn;
+
+    @Column(name = "company_id")
+    private Integer companyId;
 
     public PacketClassification() {
     }
@@ -85,4 +89,11 @@ public class PacketClassification {
         this.parties = parties;
     }
 
+    public Integer getCompanyId() {
+        return this.companyId;
+    }
+
+    public void setCompanyId(Integer companyId) {
+        this.companyId = companyId;
+    }
 }

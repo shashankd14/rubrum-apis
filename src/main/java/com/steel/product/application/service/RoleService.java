@@ -95,6 +95,9 @@ public class RoleService {
 
 		ResponseEntity<Object> response = null;
 
+		if (roleRepository.countVisible(createRoleDetails.getRoleId()) == 0) {
+			return new ResponseEntity<>("{\"status\": \"fail\", \"message\": \"Did not find role id - " + createRoleDetails.getRoleId() + "\"}", new HttpHeaders(), HttpStatus.OK);
+		}
 		RoleEntity roles = new RoleEntity();
 		roles.setRoleId( createRoleDetails.getRoleId());
 		roles.setRoleName(createRoleDetails.getRoleName());

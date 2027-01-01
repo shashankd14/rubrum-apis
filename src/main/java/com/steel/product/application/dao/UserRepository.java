@@ -1,5 +1,6 @@
 package com.steel.product.application.dao;
 
+import com.steel.product.application.company.CompanyFilter;
 import com.steel.product.application.entity.AdminUserEntity;
 
 import java.util.List;
@@ -17,11 +18,16 @@ import org.springframework.stereotype.Repository;
 @Transactional
 public interface UserRepository extends CrudRepository< AdminUserEntity, Integer >
 {
+
+	// own company, or no company (see CompanyFilter)
+	String COMPANY = " (" + CompanyFilter.ID + " = 0 or u.companyId is null or u.companyId = " + CompanyFilter.ID + ") ";
+
     public AdminUserEntity findByUserNameAndEnabled( String userName, short enabled );
 
     public AdminUserEntity findByEmailId( String email );
 
-    public List< AdminUserEntity > findAllByEnabled( short enabled );
+    @Query("select u from AdminUserEntity u where u.enabled = :enabled and " + COMPANY)
+    public List< AdminUserEntity > findAllByEnabled( @Param("enabled") short enabled );
 
 	@Query("select u.userId as userId, u.userName as userName,u.firstName as firstName, u.lastName as lastName from AdminUserEntity u where u.enabled = :enabled")
 	List<java.util.Map<String, Object>> findActiveUserMap(@Param("enabled") short enabled);
@@ -30,7 +36,8 @@ public interface UserRepository extends CrudRepository< AdminUserEntity, Integer
 
     public Optional<AdminUserEntity> findByUserName( String name );
 
-    public AdminUserEntity findByUserId( Integer userId );
+    @Query("select u from AdminUserEntity u where u.userId = :userId and " + COMPANY)
+    public AdminUserEntity findByUserId( @Param("userId") Integer userId );
 
 	/** Saved values an edit keeps when the request does not send them. */
 	@Query("select u.companyId as companyId, u.password as password, u.rawPassword as rawPassword from AdminUserEntity u where u.userId = :userId")

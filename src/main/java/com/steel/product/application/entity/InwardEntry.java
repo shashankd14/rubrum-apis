@@ -1,5 +1,6 @@
 package com.steel.product.application.entity;
 
+import com.steel.product.application.company.CompanyOwned;
 import com.fasterxml.jackson.annotation.JsonManagedReference;
 import com.steel.product.application.dto.inward.InwardEntryResponseDto;
 import com.steel.product.application.dto.pdf.InstructionResponsePdfDto;
@@ -17,7 +18,7 @@ import java.util.stream.Collectors;
 @DynamicUpdate
 @Entity
 @Table(name = "product_tblinwardentry")
-public class InwardEntry {
+public class InwardEntry implements CompanyOwned {
 	
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -181,6 +182,9 @@ public class InwardEntry {
 	
 	@Column(name = "coil_seq")
 	private int coilSeq;
+
+	@Column(name = "company_id")
+	private Integer companyId;
 	
 	public void addInstruction(Instruction instruction){
 		if(this.instructions == null){
@@ -738,4 +742,11 @@ public class InwardEntry {
 		return inwardEntryResponseDto;
 	}
 
+	public Integer getCompanyId() {
+		return this.companyId;
+	}
+
+	public void setCompanyId(Integer companyId) {
+		this.companyId = companyId;
+	}
 }
