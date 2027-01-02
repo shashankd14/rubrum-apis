@@ -33,6 +33,8 @@ public class LoginResponse {
 
 	private String userName;
 
+	private Integer companyId;
+
 	private Date lastLoginTime;
 
 	private String access_token;

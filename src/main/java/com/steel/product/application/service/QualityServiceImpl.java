@@ -1308,7 +1308,8 @@ public class QualityServiceImpl implements QualityService {
 			
 			InwardEntry inwardEntry = inwdEntrySvc.getByCoilNumber( entity.getCoilNo());
 			
-	        CompanyDetails companyDetails = companyDetailsService.findById(1);
+	        CompanyDetails companyDetails = companyDetailsService.findForRecord(
+	        		entity.getCompanyId() == null && inwardEntry != null ? inwardEntry.getCompanyId() : entity.getCompanyId());
 	        
 			ObjectMapper objectMapper = new ObjectMapper();
 			TypeFactory typeFactory = objectMapper.getTypeFactory();
@@ -1347,13 +1348,13 @@ public class QualityServiceImpl implements QualityService {
 			companyNameCell.setColspan(4);
 			coilDetailsTab.addCell(companyNameCell);	
 
-			PdfPCell officeAddressCell = new PdfPCell(new Phrase("Head Office At : "+companyDetails.getAddressOffice(), font11));
+			PdfPCell officeAddressCell = new PdfPCell(new Phrase("Head Office At : "+java.util.Objects.toString(companyDetails.getAddressOffice(), ""), font11));
 			officeAddressCell.setHorizontalAlignment( Element.ALIGN_LEFT);
 			officeAddressCell.setFixedHeight(fixedHeight2);
 			officeAddressCell.setBorder(Rectangle.NO_BORDER);
 			officeAddressCell.setColspan(2);
 			coilDetailsTab.addCell(officeAddressCell);
-			PdfPCell branchAddressCell = new PdfPCell(new Phrase("Branch At : "+companyDetails.getAddressBranch(), font11));
+			PdfPCell branchAddressCell = new PdfPCell(new Phrase("Branch At : "+java.util.Objects.toString(companyDetails.getAddressBranch(), ""), font11));
 			branchAddressCell.setHorizontalAlignment( Element.ALIGN_LEFT);
 			branchAddressCell.setFixedHeight(fixedHeight2);
 			branchAddressCell.setBorder(Rectangle.NO_BORDER);

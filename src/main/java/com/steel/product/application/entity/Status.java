@@ -1,12 +1,17 @@
 package com.steel.product.application.entity;
 
-import com.steel.product.application.company.CompanyOwned;
+import javax.persistence.Column;
+import javax.persistence.Entity;
+import javax.persistence.GeneratedValue;
+import javax.persistence.GenerationType;
+import javax.persistence.Id;
+import javax.persistence.Table;
+
 import com.steel.product.application.dto.status.StatusDto;
-import javax.persistence.*;
 
 @Entity
 @Table(name = "product_status")
-public class Status implements CompanyOwned {
+public class Status 	{
 	@Id
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	@Column(name = "statusid")
@@ -14,9 +19,6 @@ public class Status implements CompanyOwned {
 
 	@Column(name = "statusname")
 	private String statusName;
-
-	@Column(name = "company_id")
-	private Integer companyId;
 
 	public int getStatusId() {
 		return this.statusId;
@@ -39,13 +41,5 @@ public class Status implements CompanyOwned {
 		statusDto.setStatusId(status.getStatusId());
 		statusDto.setStatusName(status.getStatusName());
 		return statusDto;
-	}
-
-	public Integer getCompanyId() {
-		return this.companyId;
-	}
-
-	public void setCompanyId(Integer companyId) {
-		this.companyId = companyId;
-	}
+	} 
 }

@@ -228,6 +228,7 @@ public class UserInfoService
 			
 			response = LoginResponse.builder().userId(user.getUserId())
 					.userName(user.getUserName())
+					.companyId(user.getCompanyId())
 					.lastLoginTime(user.getLastLoginTime())
 					.access_token(oauthResp.getAccessToken())
 					.refresh_token(oauthResp.getRefreshToken())
@@ -287,6 +288,7 @@ public class UserInfoService
 			userDetailsRepository.save(user);
 			response = LoginResponse.builder().userId(user.getUserId())
 					.userName(user.getUserName())
+					.companyId(user.getCompanyId())
 					.lastLoginTime(user.getLastLoginTime())
 					.access_token(oauthResp.getAccessToken())
 					.refresh_token(oauthResp.getRefreshToken())

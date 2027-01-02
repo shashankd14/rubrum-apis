@@ -24,4 +24,14 @@ public class CompanyDetailsService {
         }
         return companyDetailsOptional.get();
     }
+
+    /** Company to print on a document: the record's own company, never the logged-in user's. Blank if it has none. */
+    public CompanyDetails findForRecord(Integer recordCompanyId) {
+        CompanyDetails companyDetails = recordCompanyId != null ? findById(recordCompanyId) : null;
+        if (companyDetails == null) {
+            companyDetails = new CompanyDetails();
+            companyDetails.setCompanyName("");
+        }
+        return companyDetails;
+    }
 }

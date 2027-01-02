@@ -50,9 +50,7 @@ CALL add_company_id('product_material_grades');
 CALL add_company_id('product_packet_classification');
 CALL add_company_id('product_packet_classification_13thJuly');
 CALL add_company_id('product_part_details');
-CALL add_company_id('product_process');
 CALL add_company_id('product_rates');
-CALL add_company_id('product_status');
 CALL add_company_id('product_tbl_delivery_details');
 CALL add_company_id('product_tblinwarddocs');
 CALL add_company_id('product_tblinwardentry');
@@ -68,6 +66,6 @@ CALL add_company_id('yield_loss_ratio_master');
 
 DROP PROCEDURE add_company_id;
 
--- Check: every listed table that exists in this database should appear here (47 when all of them exist).
+-- Check: every listed table that exists in this database should appear here (45 when all of them exist).
 SELECT table_name FROM information_schema.columns
  WHERE table_schema = DATABASE() AND column_name = 'company_id' ORDER BY table_name;

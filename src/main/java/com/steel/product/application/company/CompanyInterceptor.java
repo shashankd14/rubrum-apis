@@ -12,10 +12,8 @@ import org.hibernate.type.Type;
 import com.steel.product.application.entity.AdditionalPriceStaticEntity;
 import com.steel.product.application.entity.AdminMenuEntity;
 import com.steel.product.application.entity.LaminationStaticDataEntity;
-import com.steel.product.application.entity.Process;
 import com.steel.product.application.entity.RoleEntity;
 import com.steel.product.application.entity.RolePermissionMap;
-import com.steel.product.application.entity.Status;
 
 /**
  * Sets company_id on every insert and update of a {@link CompanyOwned} entity, whatever the service or the request put in it.
@@ -29,7 +27,7 @@ public class CompanyInterceptor extends EmptyInterceptor {
 
 	/** Lists used by every company: an edit must not take a row that has no company away from the other companies. */
 	private static final Set<Class<?>> SHARED = new HashSet<>(Arrays.asList(AdminMenuEntity.class, RoleEntity.class,
-			RolePermissionMap.class, Status.class, Process.class, AdditionalPriceStaticEntity.class,
+			RolePermissionMap.class, AdditionalPriceStaticEntity.class,
 			LaminationStaticDataEntity.class));
 
 	@Override

@@ -100,7 +100,8 @@ public class PdfService {
     private Context getDeliveryContext(DeliveryPdfDto deliveryPdfDto, DeliveryDto deliveryDto) {
         Context context = new Context();
         List<InwardEntry> inwardEntries = inwardEntryService.findDeliveryItemsByInstructionIds(deliveryPdfDto.getInstructionIds());
-        CompanyDetails companyDetails = companyDetailsService.findById(1);
+        CompanyDetails companyDetails = companyDetailsService.findForRecord(inwardEntries.stream()
+				.map(InwardEntry::getCompanyId).filter(java.util.Objects::nonNull).findFirst().orElse(null));
 
 		DeliveryChallanPdfDto deliveryChallanPdfDto = new DeliveryChallanPdfDto(companyDetails, inwardEntries);
 		if (deliveryDto != null && "Stock Transfer".equalsIgnoreCase(deliveryDto.getDeliveryType())) {
@@ -112,7 +113,7 @@ public class PdfService {
 			fromLocationAddress.setPincode(deliveryDto.getPincode());
 			deliveryChallanPdfDto.setAddressBranch(fromLocationAddress);
 			deliveryChallanPdfDto.setPartyAddress(deliveryDto.getToLocationAddress());
-			deliveryChallanPdfDto.getInwardPdfDtos().get(0).setPartyName("Aspen Steel");
+			deliveryChallanPdfDto.getInwardPdfDtos().get(0).setPartyName(companyDetails.getCompanyName());
 			
 		} else {
 			deliveryChallanPdfDto.setDcHeading("DELIVERY CHALLAN");
